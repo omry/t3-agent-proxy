@@ -1,6 +1,6 @@
 # Verification
 
-## Nightly 5851 PR guidance; local candidate
+## Nightly 5851 PR guidance; 0.1.12 release candidate
 
 On T3 `0.1.15-nightly.20261207.5851`, live diagnostics still received the
 original PR-waiting restrictions and the PR-tool preference without workflow
@@ -20,8 +20,19 @@ package checks pass.
 
 This partial capture does not establish complete exact-version coverage.
 Codex and Antigravity retain assumed nightly compatibility; Claude retains
-content-guarded compatibility with an unknown T3 version. Post-fix live
-verification is pending. No npm release is part of this candidate.
+content-guarded compatibility with an unknown T3 version.
+
+Post-fix live verification passed on 2026-12-07 in fresh Codex, both enabled
+Claude connections, and Antigravity sessions. Each session reported all ten
+compatibility checks PASS and authenticated MCP connectivity. Codex used a
+temporary equivalent connection to load the edited wrapper without interrupting
+the existing shared process. The temporary connection and diagnostic chats were
+removed or archived after retaining the results. These checks verify received
+guidance and metadata, not operational PR waits, delegate deadlines, or device
+control. Independent source and evidence review found no substantive findings.
+
+Existing long-lived wrapper processes need restarting to load the updated rules.
+Version 0.1.12 packages this fix; publication is verified separately.
 
 ## Antigravity adapter; local candidate
 
