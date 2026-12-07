@@ -182,13 +182,21 @@ prWaitingRules.current.runtime.push(prWaitingRules.current.runtime[3].map(text =
 
 export const PR_TOOL_ROUTING_GUIDANCE = "Follow the user's workflow for PR tools, including gh or cafe when selected. Otherwise prefer available pull_request_* tools for PR operations and ci_logs and ci_rerun for checks. pull_request_create links for you.";
 const originalPrToolRouting = 'When pull_request_* tools are listed, use them, not gh or cafe, to read, list, open, edit, review, reply on, close, or merge PRs, and ci_logs and ci_rerun for their checks. pull_request_create links for you.';
+const preferredPrToolRouting = 'For PRs and their checks, prefer pull_request_* tools, ci_logs and ci_rerun over forge CLIs; if the user asks for a CLI, use it. pull_request_create links for you.';
+// Nightly 5851 softens the PR-tool preference without granting workflow control.
+// Keep the complete observed block guard for both independent overrides.
+prWaitingRules.current.runtime.push(prWaitingRules.current.runtime[4].map(text =>
+  text.replace(originalPrToolRouting, preferredPrToolRouting)));
+const originalPrToolRoutings = [originalPrToolRouting, preferredPrToolRouting];
+const rewritePrToolRouting = text => originalPrToolRoutings.reduce((value, original) =>
+  value.replace(original, PR_TOOL_ROUTING_GUIDANCE), text);
 // Match complete known PR blocks, before or after the independent waiting rewrite.
 const prToolRoutingRules = { runtime: prWaitingRules.current.runtime.flat()
-  .filter(text => text.includes(originalPrToolRouting))
-  .map(text => [text, text.replace(originalPrToolRouting, PR_TOOL_ROUTING_GUIDANCE)]) };
+  .filter(text => originalPrToolRoutings.some(original => text.includes(original)))
+  .map(text => [text, rewritePrToolRouting(text)]) };
 prWaitingRules.current.runtime.push(...prWaitingRules.current.runtime
-  .filter(pair => pair[0].includes(originalPrToolRouting))
-  .map(pair => pair.map(text => text.replace(originalPrToolRouting, PR_TOOL_ROUTING_GUIDANCE))));
+  .filter(pair => originalPrToolRoutings.some(original => pair[0].includes(original)))
+  .map(pair => pair.map(rewritePrToolRouting)));
 
 function rewriteGuidance(text, scope, rules, report, feature) {
   if (typeof text !== 'string') return text;

@@ -1,5 +1,28 @@
 # Verification
 
+## Nightly 5851 PR guidance; local candidate
+
+On T3 `0.1.15-nightly.20261207.5851`, live diagnostics still received the
+original PR-waiting restrictions and the PR-tool preference without workflow
+control. The installed PR block changed only its tool-routing sentence from
+the previously captured block. `test/fixtures/t3-pr-guidance-5851.json` records
+that exact partial capture and the source bundle SHA-256.
+
+The candidate recognizes the complete new block for both independent overrides.
+It preserves PR and issue linking, delegated-child watch restrictions, push
+ordering and watch cleanup. Changed or incomplete blocks still remain untouched.
+
+The new regression suite reproduced ten failures before the repair. All 351
+tests now pass, including the four PR-override combinations through Codex,
+Claude and Antigravity, unchanged user/untrusted content, tagged reinjection,
+idempotence, disabled overrides and refusal of changed blocks. Syntax and
+package checks pass.
+
+This partial capture does not establish complete exact-version coverage.
+Codex and Antigravity retain assumed nightly compatibility; Claude retains
+content-guarded compatibility with an unknown T3 version. Post-fix live
+verification is pending. No npm release is part of this candidate.
+
 ## Antigravity adapter; local candidate
 
 Local validation on 2026-12-04:
