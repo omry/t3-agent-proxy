@@ -178,6 +178,7 @@ export function proxyCheckResult(diagnostics, toolMetadata) {
     ...(drift.status === 'info'
       ? [`ℹ️ Guideline drift: ${drift.surfaces.join('; ')}. This is informational and does not by itself change PASS/FAIL/UNKNOWN.`]
       : []),
+    `Require charts for trends and comparisons: ${diagnostics.requireCharts === false ? 'off' : 'on'}.`,
     `Review workflow override: ${diagnostics.overrides.reviewWorkflow ? 'enabled' : 'disabled'}. ${expected.reviewWorkflow}`,
     `PR-wait override: ${diagnostics.overrides.prWaiting ? 'enabled' : 'disabled'}. ${expected.prWaiting}`,
     `Browser-routing override: ${diagnostics.overrides.browserRouting ? 'enabled' : 'disabled'}. ${expected.browserRouting}`,

@@ -44,12 +44,13 @@ for (const provider of ['codex', 'claude', 'antigravity']) test(`${provider} con
   assert.match(csp, /(?:^|;\s*)frame-ancestors 'none'(?:;|$)/);
   const pageText = await page.text();
   assert.ok(pageText.includes(`T3 Agent Proxy: ${label} setup`));
+  assert.ok(pageText.includes('id="requireCharts"'));
   assert.ok(pageText.includes('id="environmentRouting"'));
   assert.ok(pageText.includes('id="prToolRouting"'));
   assert.ok(pageText.includes('id="deviceRouting"'));
   assert.ok(pageText.includes('id="sudoAuthentication"'));
   assert.equal(pageText.includes('id="roots"'), provider === 'codex');
-  const nodes = Object.fromEntries([key, 'form', 'status', ...Object.keys({reviewWorkflow:1,prWaiting:1,browserRouting:1,environmentRouting:1,prToolRouting:1,deviceRouting:1,sudoAuthentication:1}), ...(provider === 'codex' ? ['roots'] : [])].map(id => [id, { value: '', checked: false }]));
+  const nodes = Object.fromEntries([key, 'form', 'status', 'requireCharts', ...Object.keys({reviewWorkflow:1,prWaiting:1,browserRouting:1,environmentRouting:1,prToolRouting:1,deviceRouting:1,sudoAuthentication:1}), ...(provider === 'codex' ? ['roots'] : [])].map(id => [id, { value: '', checked: false }]));
   let submit;
   nodes.form.addEventListener = (_event, callback) => { submit = callback; };
   let posted;
@@ -62,7 +63,10 @@ for (const provider of ['codex', 'claude', 'antigravity']) test(`${provider} con
   });
   assert.equal(nodes[key].value, '/bin/sh');
   if (provider === 'codex') assert.equal(nodes.roots.value, '/first\n/second');
+  assert.equal(nodes.requireCharts.checked, true);
+  nodes.requireCharts.checked = false;
   await submit({ preventDefault() {} });
+  assert.equal(posted.requireCharts, false);
   assert.equal(posted[key], '/bin/sh');
   if (provider === 'codex') assert.deepEqual(posted.additionalWritableRoots, ['/first', '/second']);
   else assert.equal('additionalWritableRoots' in posted, false);
@@ -80,11 +84,12 @@ for (const provider of ['codex', 'claude', 'antigravity']) test(`${provider} con
   const saved = await fetch(url + '/config', { method: 'POST', headers: {
     origin: new URL(url).origin, 'content-type': 'application/json',
   }, body: JSON.stringify({ [key]: '/bin/sh', ...(provider === 'codex' ? { additionalWritableRoots: [] } : {}),
-    overrides: { reviewWorkflow: true, prWaiting: true, browserRouting: false, prToolRouting: false, deviceRouting: false, sudoAuthentication: false } }) });
+    requireCharts: false, overrides: { reviewWorkflow: true, prWaiting: true, browserRouting: false, prToolRouting: false, deviceRouting: false, sudoAuthentication: false } }) });
   assert.equal(saved.status, 200);
   assert.equal((await new Promise(resolve => child.once('close', resolve))), 0);
   const stored = JSON.parse(await readFile(config));
   assert.equal(stored[key], '/bin/sh');
+  assert.equal(stored.requireCharts, false);
   assert.equal(stored.overrides.prToolRouting, false);
   assert.equal(stored.overrides.deviceRouting, false);
   assert.equal(stored.overrides.sudoAuthentication, false);

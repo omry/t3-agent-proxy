@@ -42,6 +42,7 @@ textarea{min-height:6rem}fieldset{border:0;padding:0;margin:0}button{margin-top:
 <p>This page edits the local proxy configuration. It is available only from this machine and closes after a successful save.</p>
 <form id="form"><label>${label} executable<input id="${key}" required autocomplete="off"></label>
 ${provider === 'codex' ? '<label>Additional writable roots<textarea id="roots" placeholder="One absolute path per line"></textarea></label>' : ''}
+<label><input type="checkbox" id="requireCharts"> Require charts for trends and comparisons</label>
 <fieldset><legend>Guidance overrides</legend>
 <label><input type="checkbox" id="reviewWorkflow"> Review workflow</label>
 <label><input type="checkbox" id="prWaiting"> PR waiting</label>
@@ -52,8 +53,8 @@ ${provider === 'codex' ? '<label>Additional writable roots<textarea id="roots" p
 <label><input type="checkbox" id="sudoAuthentication"> Remove T3 sudo instructions</label></fieldset>
 <button type="submit">Save configuration</button><p id="status" role="status"></p></form></main>
 <script nonce="${nonce}">const $=id=>document.getElementById(id);const status=$('status');
-async function load(){const r=await fetch(location.pathname+'/config',{cache:'no-store'});if(!r.ok)throw Error('load_failed');const c=await r.json();$('${key}').value=c.${key}||'';if($('roots'))$('roots').value=(c.additionalWritableRoots||[]).join('\\n');for(const k of ['reviewWorkflow','prWaiting','browserRouting','environmentRouting','prToolRouting','deviceRouting','sudoAuthentication'])$(k).checked=c.overrides?.[k]!==false}
-$('form').addEventListener('submit',async e=>{e.preventDefault();status.textContent='Saving…';const c={${key}:$('${key}').value.trim(),...($('roots')?{additionalWritableRoots:$('roots').value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean)}:{}),overrides:{reviewWorkflow:$('reviewWorkflow').checked,prWaiting:$('prWaiting').checked,browserRouting:$('browserRouting').checked,environmentRouting:$('environmentRouting').checked,prToolRouting:$('prToolRouting').checked,deviceRouting:$('deviceRouting').checked,sudoAuthentication:$('sudoAuthentication').checked}};const r=await fetch(location.pathname+'/config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(c)});const b=await r.json().catch(()=>({}));status.textContent=r.ok?'Saved. You can close this page.':(b.error||'Save failed.')});load().catch(()=>status.textContent='Could not load the current configuration.');</script></body></html>`;
+async function load(){const r=await fetch(location.pathname+'/config',{cache:'no-store'});if(!r.ok)throw Error('load_failed');const c=await r.json();$('${key}').value=c.${key}||'';$('requireCharts').checked=c.requireCharts!==false;if($('roots'))$('roots').value=(c.additionalWritableRoots||[]).join('\\n');for(const k of ['reviewWorkflow','prWaiting','browserRouting','environmentRouting','prToolRouting','deviceRouting','sudoAuthentication'])$(k).checked=c.overrides?.[k]!==false}
+$('form').addEventListener('submit',async e=>{e.preventDefault();status.textContent='Saving…';const c={${key}:$('${key}').value.trim(),requireCharts:$('requireCharts').checked,...($('roots')?{additionalWritableRoots:$('roots').value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean)}:{}),overrides:{reviewWorkflow:$('reviewWorkflow').checked,prWaiting:$('prWaiting').checked,browserRouting:$('browserRouting').checked,environmentRouting:$('environmentRouting').checked,prToolRouting:$('prToolRouting').checked,deviceRouting:$('deviceRouting').checked,sudoAuthentication:$('sudoAuthentication').checked}};const r=await fetch(location.pathname+'/config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(c)});const b=await r.json().catch(()=>({}));status.textContent=r.ok?'Saved. You can close this page.':(b.error||'Save failed.')});load().catch(()=>status.textContent='Could not load the current configuration.');</script></body></html>`;
 }
 
 async function initialConfig(configFile, env, provider) {
@@ -62,7 +63,7 @@ async function initialConfig(configFile, env, provider) {
     return normalizeConfig(raw, provider);
   } catch {
     const { key, executable } = PROVIDERS[provider];
-    return { [key]: findExecutable(executable, env), overrides: { ...DEFAULT_OVERRIDES }, ...(provider === 'codex' ? { additionalWritableRoots: [] } : {}) };
+    return { [key]: findExecutable(executable, env), requireCharts: true, overrides: { ...DEFAULT_OVERRIDES }, ...(provider === 'codex' ? { additionalWritableRoots: [] } : {}) };
   }
 }
 

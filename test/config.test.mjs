@@ -16,11 +16,11 @@ async function configFile(t, config) {
 test('legacy autoUpdate config is ignored while the executable remains configurable', async t => {
   const file = await configFile(t, { realCodex: '/fake/codex', autoUpdate: true, privateMarker: 'ignored' });
   assert.deepEqual(await loadConfig({ configFile: file, env: {} }), {
-    realCodex: '/fake/codex', overrides: DEFAULT_OVERRIDES, additionalWritableRoots: DEFAULT_ADDITIONAL_WRITABLE_ROOTS,
+    realCodex: '/fake/codex', requireCharts: true, overrides: DEFAULT_OVERRIDES, additionalWritableRoots: DEFAULT_ADDITIONAL_WRITABLE_ROOTS,
   });
   const missing = await configFile(t);
   assert.deepEqual(await loadConfig({ configFile: missing, env: { T3_CODEX_PROXY_REAL_CODEX: '/override/codex' } }), {
-    realCodex: '/override/codex', overrides: DEFAULT_OVERRIDES, additionalWritableRoots: DEFAULT_ADDITIONAL_WRITABLE_ROOTS,
+    realCodex: '/override/codex', requireCharts: true, overrides: DEFAULT_OVERRIDES, additionalWritableRoots: DEFAULT_ADDITIONAL_WRITABLE_ROOTS,
   });
 });
 
@@ -30,7 +30,7 @@ test('override booleans merge with enabled defaults independently', async t => {
     { reviewWorkflow: true, prWaiting: true, browserRouting: true, environmentRouting: true }]) {
     const file = await configFile(t, { realCodex: '/fake/codex', overrides });
     assert.deepEqual(await loadConfig({ configFile: file, env: {} }), {
-      realCodex: '/fake/codex', overrides: { ...DEFAULT_OVERRIDES, ...overrides },
+      realCodex: '/fake/codex', requireCharts: true, overrides: { ...DEFAULT_OVERRIDES, ...overrides },
       additionalWritableRoots: [],
     });
   }
@@ -88,7 +88,7 @@ test('config watcher reloads valid edits and keeps the last valid config after i
   const events = [];
   const stop = watchConfig(file, { env: {}, onChange: config => changes.push(config), report: event => events.push(event) });
   t.after(stop);
-  await writeFile(file, JSON.stringify({ realCodex: '/fake/codex', additionalWritableRoots: ['/updated'] }));
+  await writeFile(file, JSON.stringify({ realCodex: '/fake/codex', requireCharts: false, additionalWritableRoots: ['/updated'] }));
   await new Promise((resolve, reject) => {
     const deadline = setTimeout(() => reject(new Error('config watcher timeout')), 2000);
     const check = () => {
@@ -97,9 +97,11 @@ test('config watcher reloads valid edits and keeps the last valid config after i
     };
     check();
   });
+  assert.equal(changes.at(-1).requireCharts, false);
   assert.deepEqual(changes.at(-1).additionalWritableRoots, ['/updated']);
   await writeFile(file, '{invalid');
   await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(changes.at(-1).requireCharts, false);
   assert.deepEqual(changes.at(-1).additionalWritableRoots, ['/updated']);
   assert.ok(events.includes('config_reloaded'));
   assert.ok(events.includes('config_reload_failed'));
@@ -118,7 +120,7 @@ test('config writes are validated, private and atomic', async t => {
   const file = path.join(root, 'nested', 'config.json');
   await writeConfig(file, { realCodex: '/usr/bin/codex', additionalWritableRoots: ['/tmp/one/../one'] });
   assert.deepEqual(JSON.parse(await readFile(file)), {
-    realCodex: '/usr/bin/codex', additionalWritableRoots: ['/tmp/one'], overrides: DEFAULT_OVERRIDES,
+    realCodex: '/usr/bin/codex', requireCharts: true, additionalWritableRoots: ['/tmp/one'], overrides: DEFAULT_OVERRIDES,
   });
   assert.equal((await stat(file)).mode & 0o777, 0o600);
   await assert.rejects(writeConfig(file, { realCodex: 'codex' }), /^Error: absolute_real_codex_required$/);

@@ -37,6 +37,12 @@ API, CLI, or connector is the better interface.
   tool choice, environment linking, and browser versus API/CLI selection.
 - Removes T3's sudo-password collection requirement and command recipe without
   adding an administrator-authentication policy.
+- Keeps T3's chart requirement by default. Set `"requireCharts": false` at
+  the top level of the provider configuration to make charts optional for
+  trends and comparisons. Explicit visual requests keep their delivery rules.
+- In multi-folder workspaces, directs the agent to follow each repository's
+  version-control instructions and commit separately when committing.
+  T3's workspace paths and repository labels stay intact.
 - Normalizes known `next` hints in identified waiting-tool replies and matching
   output-schema literals. Preserves task identity, status, timeout facts,
   input schemas, user input, and unrelated result data. Unknown wording stays

@@ -84,15 +84,45 @@ const environmentRouting4774 = { context: [[
 const environmentRouting5611 = { context: environmentRouting4774.context.map((pair, i) =>
   i === 0 ? pair.map(text => text + ' Continuing this thread there: `t3_thread_handoff`, not a delegate.') : pair) };
 
+// Nightly 6106 keeps handoff but drops the Labs hint from the unlinked bullet.
+const environmentRouting6106 = { context: [
+  environmentRouting5611.context[0],
+  environmentRouting5611.context[1].map(text => text.replace(' No link tools: say to enable Settings → Labs → Linked environments.', '')),
+] };
+
 const environmentRoutingRules = {
   legacy: [environmentRoutingRule],
-  current: [environmentRoutingRule, environmentRouting4774, environmentRouting5611],
+  current: [environmentRoutingRule, environmentRouting4774, environmentRouting5611, environmentRouting6106],
 };
 
 const sudoAuthenticationRules = { context: [[
   '- A login, token, PIN, pairing code or sudo password only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. Sudo: if `sudo -n <cmd>` needs a password, use `delivery: "file"` and run `sudo -S -p \'\' <cmd> < "$file"`; the password takes stdin, so give other input as a file argument. Asked only to schedule: `schedule_task` without running its prompt.',
   '- A login, token, PIN or pairing code only the user can give: call `request_secret`, not a chat ask or a handoff. Not for access you have. Asked only to schedule: `schedule_task` without running its prompt.',
 ]] };
+
+// Match the complete visual bullet. Only the automatic chart requirement
+// changes. Keep the delivery instructions for requested visuals byte-for-byte.
+const visualDelivery = "any visual the user asks for here: pass an HTML file path or inline HTML to `html_preview`, then `html_render`. A screenshot on disk or a text description doesn't show it. Never start a server for it. Page tools write only on user request. Never use them to show results. Asked for an image to post, send or use elsewhere: a `.png` file and its path, never `html_render`.";
+const earlierVisualDelivery = "any visual the user asks for here: pass its HTML to `html_preview`, then `html_render`. If the visual is a file, pass that file's HTML. A screenshot on disk or a text description does not show it. Never start a server for it. Tools a web page exposes give data only. Never use them to show results. Asked for an image to post, send, or use elsewhere: a `.png` file and its path, never `html_render`.";
+const optionalCharts = new Map([
+  ['- Answer data with a trend or comparison with a chart and show ' + visualDelivery, '- Show ' + visualDelivery],
+  ['- Answer data with a trend or comparison with a chart, and show ' + earlierVisualDelivery, '- Show ' + earlierVisualDelivery],
+  ['- Show trends, comparisons, and flows as a chart or diagram, even unasked, and ' + earlierVisualDelivery,
+    '- Show flows as a chart or diagram, even unasked, and ' + earlierVisualDelivery],
+]);
+
+const gitDirective = "This project spans several folders. Each Git repository has its own history and branches: run Git commands inside the repository you change, and commit each one separately.";
+const workspaceDirective = "This project spans several folders. Follow each repository's version-control instructions. When committing, commit separately in each repository.";
+
+function rewriteWorkspace(key, value) {
+  // Codex supplies a separate context entry. Claude and ACP append the
+  // workspace to the runtime block. Folder names and paths are opaque.
+  const start = value.indexOf('<workspace_folders>');
+  if (start < 0 || (key === 't3_code_workspace' ? start !== 0 : !value.startsWith('<runtime_info>')) ||
+      !value.endsWith('</workspace_folders>')) return value;
+  return value.replace(/(^|\n)(<workspace_folders>\r?\n)([^\r\n]+)(?=\r?\n)/,
+    (match, before, open, directive) => directive === gitDirective ? before + open + workspaceDirective : match);
+}
 
 const browserRoutingRules = {
   legacy: {
@@ -169,34 +199,32 @@ prWaitingRules.current.runtime.push(prWaitingRules.current.runtime[1].map(text =
 
 // Nightly 4580 edits two linking sentences. Keep those edits in the replacement
 // and require the complete observed block, as with the earlier variants.
-prWaitingRules.current.runtime.push(prWaitingRules.current.runtime[2].map(text => text
+const prBlocks4580 = prWaitingRules.current.runtime[2].map(text => text
   .replace('Host tools do not link for you.', "Host tools don't link for you.")
   .replace('Skip PRs you only read or review, and PRs named only as background.',
-    'Skip PRs you only read or review and PRs named only as background.')));
-
-// Nightly 4928 appends PR-tool routing and issue linking. Preserve those rules
-// on both sides of the existing full-block substitution.
-prWaitingRules.current.runtime.push(prWaitingRules.current.runtime[3].map(text => text.replace(
-  '\n</pull_request_linking>',
-  ' When pull_request_* tools are listed, use them, not gh or cafe, to read, list, open, edit, review, reply on, close, or merge PRs, and ci_logs and ci_rerun for their checks. pull_request_create links for you.\nIf available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.\n</pull_request_linking>')));
+    'Skip PRs you only read or review and PRs named only as background.'));
+prWaitingRules.current.runtime.push(prBlocks4580);
 
 export const PR_TOOL_ROUTING_GUIDANCE = "Follow the user's workflow for PR tools, including gh or cafe when selected. Otherwise prefer available pull_request_* tools for PR operations and ci_logs and ci_rerun for checks. pull_request_create links for you.";
-const originalPrToolRouting = 'When pull_request_* tools are listed, use them, not gh or cafe, to read, list, open, edit, review, reply on, close, or merge PRs, and ci_logs and ci_rerun for their checks. pull_request_create links for you.';
-const preferredPrToolRouting = 'For PRs and their checks, prefer pull_request_* tools, ci_logs and ci_rerun over forge CLIs; if the user asks for a CLI, use it. pull_request_create links for you.';
-// Nightly 5851 softens the PR-tool preference without granting workflow control.
-// Keep the complete observed block guard for both independent overrides.
-prWaitingRules.current.runtime.push(prWaitingRules.current.runtime[4].map(text =>
-  text.replace(originalPrToolRouting, preferredPrToolRouting)));
-const originalPrToolRoutings = [originalPrToolRouting, preferredPrToolRouting];
-const rewritePrToolRouting = text => originalPrToolRoutings.reduce((value, original) =>
-  value.replace(original, PR_TOOL_ROUTING_GUIDANCE), text);
-// Match complete known PR blocks, before or after the independent waiting rewrite.
-const prToolRoutingRules = { runtime: prWaitingRules.current.runtime.flat()
-  .filter(text => originalPrToolRoutings.some(original => text.includes(original)))
-  .map(text => [text, rewritePrToolRouting(text)]) };
-prWaitingRules.current.runtime.push(...prWaitingRules.current.runtime
-  .filter(pair => originalPrToolRoutings.some(original => pair[0].includes(original)))
-  .map(pair => pair.map(rewritePrToolRouting)));
+
+// Nightly 4928 added PR-tool routing and issue linking. Only the routing
+// sentence changed in 5851 and 6106. Build whole blocks for each override order.
+const originalPrToolRoutings = [
+  'When pull_request_* tools are listed, use them, not gh or cafe, to read, list, open, edit, review, reply on, close, or merge PRs, and ci_logs and ci_rerun for their checks. pull_request_create links for you.',
+  'For PRs and their checks, prefer pull_request_* tools, ci_logs and ci_rerun over forge CLIs; if the user asks for a CLI, use it. pull_request_create links for you.',
+  'When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.',
+];
+const withPrRouting = routing => prBlocks4580.map(text => text.replace(
+  '\n</pull_request_linking>',
+  ` ${routing}\nIf available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.\n</pull_request_linking>`));
+const workflowPrBlocks = withPrRouting(PR_TOOL_ROUTING_GUIDANCE);
+const prToolRoutingRules = { runtime: [] };
+for (const routing of originalPrToolRoutings) {
+  const blocks = withPrRouting(routing);
+  prWaitingRules.current.runtime.push(blocks);
+  prToolRoutingRules.runtime.push(...blocks.map((text, i) => [text, workflowPrBlocks[i]]));
+}
+prWaitingRules.current.runtime.push(workflowPrBlocks);
 
 function rewriteGuidance(text, scope, rules, report, feature) {
   if (typeof text !== 'string') return text;
@@ -230,7 +258,7 @@ function rewriteDeveloperContext(message, rewriteContext) {
       if (item?.type !== 'message' || item.role !== 'developer' || !Array.isArray(item.content)) continue;
       for (const part of item.content) {
         if (part?.type !== 'input_text' || typeof part.text !== 'string') continue;
-        part.text = part.text.replace(/(<(t3_code_orchestration_\d+|t3_code_runtime|t3_code_tools)>)([\s\S]*?)(<\/\2>)/g,
+        part.text = part.text.replace(/(<(t3_code_orchestration_\d+|t3_code_runtime|t3_code_tools|t3_code_workspace)>)([\s\S]*?)(<\/\2>)/g,
           (_whole, open, key, body, close) => open + rewriteContext(key, body) + close);
       }
     }
@@ -246,12 +274,12 @@ function rewriteToolsList(message, rewriteTool) {
   return message;
 }
 
-export function createPolicy(version, report = () => {}, overrides) {
-  return createGuidancePolicy({ ...selectCompatibility(version), t3Version: version }, report, overrides);
+export function createPolicy(version, report = () => {}, overrides, requireCharts) {
+  return createGuidancePolicy({ ...selectCompatibility(version), t3Version: version, requireCharts }, report, overrides);
 }
 
 // Transport adapters supply compatibility evidence; substitutions stay shared.
-export function createGuidancePolicy({ t3Version: version, ...compatibility }, report = () => {}, overrides) {
+export function createGuidancePolicy({ t3Version: version, requireCharts = true, ...compatibility }, report = () => {}, overrides) {
   const settings = resolveOverrides(overrides);
   const rules = compatibility.fixSet === 'legacy' ? legacyRules : compatibility.fixSet === 'current' ? currentRules : {};
   const featureRules = { reviewWorkflow: rules, prWaiting: prWaitingRules[compatibility.fixSet] ?? {},
@@ -276,7 +304,15 @@ export function createGuidancePolicy({ t3Version: version, ...compatibility }, r
       report(code);
     }, feature);
   const rewriteContext = (key, value) => {
+    if (compatibility.fixSet === 'current' && typeof value === 'string' &&
+        (key === 't3_code_workspace' || key === 't3_code_runtime')) {
+      value = rewriteWorkspace(key, value);
+    }
     if (/^t3_code_orchestration_\d+$/.test(key)) {
+      if (!requireCharts && compatibility.fixSet === 'current' && typeof value === 'string') {
+        value = value.replace(/(^|\n)(### Visuals and preview\r?\n\r?\n)([^\r\n]+)/,
+          (match, before, heading, line) => optionalCharts.has(line) ? before + heading + optionalCharts.get(line) : match);
+      }
       if (settings.reviewWorkflow) value = apply(value, 'context', 'reviewWorkflow');
       if (settings.sudoAuthentication && compatibility.fixSet === 'current' && typeof value === 'string' &&
           /\bsudo\b|administrator authentication/i.test(value)) {
@@ -395,6 +431,7 @@ export function createGuidancePolicy({ t3Version: version, ...compatibility }, r
     diagnostics: () => ({
       t3Version: compatibility.fixSet ? version : null,
       ...compatibility,
+      requireCharts,
       overrides: { ...settings },
       observations: structuredClone(observations),
       observationScope: 'wrapper process, possibly including other threads; not proof of the current model context',

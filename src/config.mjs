@@ -81,14 +81,16 @@ export function normalizeConfig(config = {}, provider = 'codex') {
   if (!key) throw new Error('unsupported_proxy_provider');
   const executable = config[key];
   if (typeof executable !== 'string' || !path.isAbsolute(executable)) throw new Error(`absolute_real_${provider}_required`);
+  const { requireCharts = true } = config;
+  if (typeof requireCharts !== 'boolean') throw new Error('invalid_require_charts');
+  const settings = { [key]: executable, requireCharts, overrides: resolveOverrides(config.overrides) };
   if (provider !== 'codex') {
     if (config.additionalWritableRoots?.length) throw new Error(`${provider}_writable_roots_unsupported`);
-    return { [key]: executable, overrides: resolveOverrides(config.overrides) };
+    return settings;
   }
   const additionalWritableRoots = Object.hasOwn(config, 'additionalWritableRoots')
     ? config.additionalWritableRoots : DEFAULT_ADDITIONAL_WRITABLE_ROOTS;
-  return { realCodex: executable, overrides: resolveOverrides(config.overrides),
-    additionalWritableRoots: resolveAdditionalWritableRoots(additionalWritableRoots) };
+  return { ...settings, additionalWritableRoots: resolveAdditionalWritableRoots(additionalWritableRoots) };
 }
 
 export async function loadConfig({ configFile, env = process.env, provider = 'codex' } = {}) {

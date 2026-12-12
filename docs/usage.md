@@ -50,8 +50,8 @@ permissions. The normal app-server process never exposes this page.
    send `proxy-check`.
 
 Existing conversations use the wrapper when resumed after the restart. A new
-conversation is not required. Changes to overrides and writable roots reload
-for later turns; changes to `realCodex` require another T3 restart.
+conversation is not required. Changes to `requireCharts`, overrides and writable
+roots reload for later turns. Changes to `realCodex` require another T3 restart.
 
 ## Configuration file
 
@@ -60,6 +60,7 @@ The setup page edits a file with this shape:
 ```json
 {
   "realCodex": "/absolute/path/to/codex",
+  "requireCharts": true,
   "additionalWritableRoots": [],
   "overrides": {
     "reviewWorkflow": true,
@@ -84,6 +85,22 @@ The seven override switches are independent. `proxy-check` reports ten
 compatibility checks: four use `reviewWorkflow`; the other six use `prWaiting`,
 `browserRouting`, `environmentRouting`, `prToolRouting`, `deviceRouting`, and
 `sudoAuthentication` each.
+
+### Charts and multi-folder workspaces
+
+The top-level boolean `requireCharts` defaults to `true` and preserves T3's
+chart instructions. Set it to `false` or clear **Require charts for trends and
+comparisons** in the setup page to remove the automatic chart requirement.
+The agent can still choose a chart. Explicit visual requests, HTML preview
+and rendering instructions, and image file delivery remain unchanged.
+This setting works independently of `overrides.browserRouting`.
+
+In a recognized `workspace_folders` block, the proxy replaces the Git-specific
+directive with instructions to follow each repository's version-control rules.
+When committing, the agent commits separately in each repository. This change
+preserves the working directory, paths, labels and count of omitted folders.
+It does not change T3's repository detection or add support for another VCS
+to the T3 interface.
 
 ## Versions
 
@@ -128,6 +145,11 @@ browser/device guidance, the PR block, and selected tool descriptions. The
 current rules preserve its handoff and `deviceId` changes and remove T3's sudo
 instructions without adding a replacement policy. Complete exact-version tool
 schemas and waiting results were not captured, so 5611 remains assumed compatible.
+
+The partial `0.1.16-nightly.20261212.6106` capture covers PR waiting and
+tool choice, machine routing, the visuals section and the multi-folder
+directive. This nightly remains assumed compatible. See the
+[verification results](verification.md#nightly-6106-guidance).
 
 New prerelease versions within a matching range receive that fix without an untested-version
 warning. The diagnostic describes them as assumed compatible. Exact-version
@@ -253,7 +275,7 @@ and non-boolean values are rejected. Legacy unrelated top-level properties
 remain ignored. The executable environment override does not override these flags.
 
 The proxy watches its configuration while the app-server runs. Valid changes to
-overrides and writable roots apply to subsequent turns. A malformed edit keeps
+`requireCharts`, overrides and writable roots apply to subsequent turns. A malformed edit keeps
 the last valid configuration. Changes to `realCodex` require a T3 restart
 because the Codex child is already running. Neither disabling a fix nor
 restarting erases older instructions already retained in conversation history.
@@ -404,7 +426,7 @@ Likewise, installation does not erase original instructions in an old history.
 - Supports Codex app-server over newline-delimited JSON on stdio. Non-stdio
   app-server listeners are rejected. App-server tooling subcommands pass through.
 - Rewrites `turn/start` entries only when their keys match
-  `t3_code_orchestration_<number>`, `t3_code_runtime`, or `t3_code_tools` and
+  `t3_code_orchestration_<number>`, `t3_code_runtime`, `t3_code_workspace`, or `t3_code_tools` and
   their kind is `application`.
   For `thread/inject_items`, only corresponding tagged developer `input_text`
   messages are filtered. User and untrusted context stay unchanged.

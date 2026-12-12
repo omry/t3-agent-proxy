@@ -92,6 +92,7 @@ test('4774 environment routing stays independent of other overrides and unsuppor
 });
 
 const oldFixture = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-4580.json', import.meta.url)));
+const nightly6106 = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-6106.json', import.meta.url)));
 const environmentCases = [
   {
     name: '4580',
@@ -101,6 +102,7 @@ const environmentCases = [
   { name: '4774', version, context: fixture.context },
   { name: '5611', version: '0.1.14-nightly.20261202.5611', context: JSON.parse(readFileSync(
     new URL('./fixtures/t3-guidance-5611.json', import.meta.url))).sections[1] },
+  { name: '6106', version: nightly6106.sourceVersion.slice(1), context: nightly6106.environmentContext },
 ];
 const routingBullet = line => /^- (?:Another machine:|A machine the user names|Unlinked \()/.test(line);
 const routingBullets = text => text.split(/\r?\n/).filter(routingBullet);
@@ -132,6 +134,8 @@ for (const environment of environmentCases) {
           assert.ok(output.includes('When T3 environment work is explicitly requested'));
           assert.ok(output.includes('environmentId'));
           assert.ok(output.includes('threadId'));
+          assert.equal(output.includes('t3_thread_handoff'), context.includes('t3_thread_handoff'));
+          assert.equal(output.includes('No link tools:'), context.includes('No link tools:'));
           assert.ok(output.includes(environment.name === '4774'
             ? 'No link tools: say to enable Settings → Labs → Linked environments.'
             : 'Never ask for a pairing code in chat.'));
