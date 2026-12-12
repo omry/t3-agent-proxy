@@ -1,5 +1,37 @@
 # Verification
 
+## Nightly 6106 guidance
+
+T3 `0.1.16-nightly.20261212.6106` changed the PR tool selection sentence.
+That change affected both PR waiting and tool selection because the proxy
+matches the entire PR block. T3 also removed the Labs settings hint for
+unlinked machines. The proxy now recognizes that pair of machine instructions
+and preserves the same-thread handoff rule.
+
+`test/fixtures/t3-guidance-6106.json` records the PR block, the two machine
+instructions, the visuals section, the multi-folder directive and the server
+bundle SHA-256. This partial capture leaves nightly compatibility classified
+as assumed. The tests cover both PR
+switches independently across all three adapters, missing or changed machine
+instructions, and preservation of unknown PR blocks. The new cases reproduced
+14 failures before the change.
+
+The chart and workspace tests check the default chart requirement, the
+opt-out, explicit visual requests, and preservation of folder paths, labels
+and user text. The setup tests exercise all three providers. A separate test
+changes `requireCharts` between turns in one Codex wrapper process. All 380
+tests passed locally. The chart opt-out and multi-folder changes have local
+test coverage only.
+
+After the wrapper restart, fresh Codex, Claude and Antigravity sessions
+passed all ten live guidance and tool metadata checks. The sessions confirmed
+workflow control of PR waits and tool choice, and the explicit-request rule
+for environment linking. Antigravity reported a PR wording warning, but the
+received instructions and watch tool description both respected workflow
+waits. Codex and Antigravity reported assumed compatibility with nightly
+6106. Claude checked the received guidance because its SDK does not expose
+the T3 version. These checks did not exercise operational PR waits or devices.
+
 ## Nightly 5851 PR guidance; 0.1.12 release candidate
 
 On T3 `0.1.15-nightly.20261207.5851`, live diagnostics still received the

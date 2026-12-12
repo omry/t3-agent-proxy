@@ -11,10 +11,10 @@ const BOUNDARY = '\n</t3_code_instructions>\n\n<user_request>\n';
 const RUNTIME = "<runtime_info>In case you're asked: you are running in T3 Code through the Antigravity harness";
 const SETUP = new Set(['session/new', 'session/load', 'session/resume', 'session/fork']);
 
-export function createAntigravityPolicy(version, overrides, report = () => {}) {
+export function createAntigravityPolicy(version, overrides, report = () => {}, requireCharts) {
   const compatibility = selectCompatibility(version);
   // Codex fixture coverage does not establish coverage of this ACP adapter.
-  return createGuidancePolicy({ ...compatibility, tested: false, t3Version: version,
+  return createGuidancePolicy({ ...compatibility, tested: false, t3Version: version, requireCharts,
     provider: 'antigravity', compatibilityBasis: 'T3 ACP client version and guarded captured guidance',
     guidanceSourceVersion: '0.1.14-nightly.20261202.5611' }, report, overrides);
 }
@@ -63,8 +63,8 @@ function routeServers(servers, proxy) {
   }
 }
 
-export function createAntigravityRewriter({ proxy, overrides, report = () => {} }) {
-  let policy = createAntigravityPolicy(null, overrides, report);
+export function createAntigravityRewriter({ proxy, overrides, requireCharts, report = () => {} }) {
+  let policy = createAntigravityPolicy(null, overrides, report, requireCharts);
   let initializeId, initialized = false;
   const pending = new Map();
   const sessions = new Set();
@@ -80,7 +80,7 @@ export function createAntigravityRewriter({ proxy, overrides, report = () => {} 
         initializeId = message.id;
         initialized = false;
         pending.clear(); sessions.clear();
-        policy = createAntigravityPolicy(params.clientInfo.version, overrides, report);
+        policy = createAntigravityPolicy(params.clientInfo.version, overrides, report, requireCharts);
       } else if (initialized && SETUP.has(message.method)) {
         if (pending.size >= 4096) throw new Error('too_many_session_requests');
         routeServers(params.mcpServers, proxy);
@@ -122,7 +122,7 @@ export function createAntigravityRewriter({ proxy, overrides, report = () => {} 
   };
 }
 
-export function runAntigravityWrapper({ realAntigravity, args, input, output, stderr, report = () => {}, overrides }) {
+export function runAntigravityWrapper({ realAntigravity, args, input, output, stderr, report = () => {}, overrides, requireCharts }) {
   return runProcess({ executable: realAntigravity, args, input, output, stderr, report, wrapperPaths: WRAPPER_PATHS,
     prepare: !isAntigravityAcpInvocation(args) ? undefined : async () => {
       let rewriter;
@@ -131,7 +131,7 @@ export function runAntigravityWrapper({ realAntigravity, args, input, output, st
         shouldRewriteToolResult: name => rewriter.shouldRewriteToolResult(name),
         rewriteToolResult: (message, name) => rewriter.rewriteToolResult(message, name) });
       try {
-        rewriter = createAntigravityRewriter({ proxy, overrides, report });
+        rewriter = createAntigravityRewriter({ proxy, overrides, requireCharts, report });
         // T3's terminal fallback must use the same route as native MCP tools.
         const env = { ...process.env };
         if (env.T3_ACP_MCP_ENDPOINT) env.T3_ACP_MCP_ENDPOINT = proxy.register(env.T3_ACP_MCP_ENDPOINT);

@@ -30,6 +30,13 @@ The same seven guidance switches apply as for the other providers. Additional
 Codex writable roots are not supported. T3 and Antigravity retain control of
 permission modes and authentication.
 
+The top-level boolean `requireCharts` defaults to `true`. Set it to `false`
+to make charts optional for trends and comparisons. Explicit visual requests
+still apply. The proxy preserves workspace metadata and directs the agent to
+follow each repository's version-control instructions. See [charts and
+multi-folder workspaces](usage.md#charts-and-multi-folder-workspaces).
+Changes apply to new ACP processes.
+
 In T3, open Settings → Providers → Antigravity. Scroll below Antigravity setup
 to Runtime, then set Binary path to:
 

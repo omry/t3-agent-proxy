@@ -51,7 +51,7 @@ export function rewriteClientMessage(message, proxy, report, policy, additionalW
 }
 
 export async function runWrapper({ realCodex, args, input, output, stderr,
-  report = () => {}, overrides, additionalWritableRoots, configFile }) {
+  report = () => {}, overrides, requireCharts = true, additionalWritableRoots, configFile }) {
   const appServer = args[0] === 'app-server';
   const subcommands = ['generate-ts', 'generate-json-schema', 'help', 'daemon', 'proxy'];
   const passThrough = !appServer || args.some(x => subcommands.includes(x) || ['--help', '-h', '--print-startup-config'].includes(x));
@@ -66,17 +66,18 @@ export async function runWrapper({ realCodex, args, input, output, stderr,
     prepare: passThrough ? undefined : async () => {
       let policy, clientVersion, initialized = false, stopConfigWatch;
       let liveOverrides = overrides, liveRoots = additionalWritableRoots;
-      const currentPolicy = () => policy ??= createPolicy(clientVersion, report, liveOverrides);
+      const currentPolicy = () => policy ??= createPolicy(clientVersion, report, liveOverrides, requireCharts);
       const proxy = await startMcpProxy({ report,
         diagnostics: () => ({ ...currentPolicy().diagnostics(), writableRoots: inspectWritableRoots(liveRoots) }),
         rewriteToolsList: message => currentPolicy().rewriteToolsList(message),
         shouldRewriteToolResult: name => currentPolicy().shouldRewriteToolResult(name),
         rewriteToolResult: (message, name) => currentPolicy().rewriteToolResult(message, name) });
       if (configFile) stopConfigWatch = watchConfig(configFile, { report, onChange: config => {
-        const changed = JSON.stringify(config.overrides) !== JSON.stringify(liveOverrides);
+        const changed = config.requireCharts !== requireCharts || JSON.stringify(config.overrides) !== JSON.stringify(liveOverrides);
+        requireCharts = config.requireCharts;
         liveOverrides = config.overrides;
         liveRoots = config.additionalWritableRoots;
-        if (changed && initialized) policy = createPolicy(clientVersion, report, liveOverrides);
+        if (changed) policy = undefined;
       } });
       return {
         rewriteInput: message => {
@@ -84,7 +85,7 @@ export async function runWrapper({ realCodex, args, input, output, stderr,
             initialized = true;
             const client = message.params?.clientInfo;
             clientVersion = client?.name === 'T3 Code' ? client.version : undefined;
-            policy = createPolicy(clientVersion, report, liveOverrides);
+            policy = undefined;
           }
           return rewriteClientMessage(message, proxy, report, currentPolicy(), liveRoots);
         },

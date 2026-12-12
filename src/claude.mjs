@@ -12,9 +12,9 @@ const RUNTIME_START = "<runtime_info>In case you're asked: you are running in T3
 // Exact end of T3's captured 5611 append. User launch-argument appends follow it.
 export const CLAUDE_APPEND_END = '\n### Text the user must read mid-turn\n\nText you write before a tool call may reach the user only as a one-line summary. When the user must read something in full before your turn ends, such as a draft, a code block, or what a question you\'re about to ask refers to, send it with `send_to_user`. Put everything else in your final reply.\n';
 
-export function createClaudePolicy(overrides, report = () => {}) {
+export function createClaudePolicy(overrides, report = () => {}, requireCharts) {
   // Claude's SDK carries no T3 version. Do not invent one or claim a version match.
-  return createGuidancePolicy({ t3Version: null, fixSet: 'current', tested: false,
+  return createGuidancePolicy({ t3Version: null, requireCharts, fixSet: 'current', tested: false,
     compatibilityBasis: 'captured Claude guidance; T3 version unavailable',
     guidanceSourceVersion: '0.1.14-nightly.20261202.5611', provider: 'claude' }, report, overrides);
 }
@@ -122,10 +122,10 @@ export function createClaudeRewriter(policy, proxy, report = () => {}) {
   };
 }
 
-export function runClaudeWrapper({ realClaude, args, input, output, stderr, report = () => {}, overrides }) {
+export function runClaudeWrapper({ realClaude, args, input, output, stderr, report = () => {}, overrides, requireCharts }) {
   return runProcess({ executable: realClaude, args, input, output, stderr, report, wrapperPaths: WRAPPER_PATHS,
     prepare: !isClaudeSdkInvocation(args) ? undefined : async () => {
-      const policy = createClaudePolicy(overrides, report);
+      const policy = createClaudePolicy(overrides, report, requireCharts);
       const proxy = await startMcpProxy({ report, diagnostics: () => policy.diagnostics(),
         rewriteToolsList: message => policy.rewriteToolsList(message),
         shouldRewriteToolResult: name => policy.shouldRewriteToolResult(name),

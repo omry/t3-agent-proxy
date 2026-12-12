@@ -172,7 +172,7 @@ async function launchIsolatedPublic(t, realCodex, args = ['app-server'], config 
     await exit;
     await rm(root, { recursive: true, force: true });
   });
-  return { child, exit };
+  return { child, exit, configFile: path.join(root, 'config.local.json') };
 }
 
 async function fakeGlobalInstallation(t) {
@@ -241,6 +241,41 @@ test('public binary loads independent overrides from its local config', { timeou
     assert.equal(replies.find(x => x.id === 2).result.received.params.items[0].content[1].text,
       `<t3_code_tools>${context.t3_code_tools.value}</t3_code_tools>`);
   }
+});
+
+test('Codex reloads requireCharts independently between turns', { timeout: 10000 }, async t => {
+  const { sourceVersion, visuals } = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-6106.json', import.meta.url)));
+  const config = { realCodex: fake, overrides: { browserRouting: false } };
+  const { child, exit, configFile } = await launchIsolatedPublic(t, fake, ['app-server'], config);
+  const send = message => child.stdin.write(JSON.stringify(message) + '\n');
+  const turn = id => send({ id, method: 'turn/start', params: { additionalContext: {
+    t3_code_orchestration_03: { kind: 'application', value: visuals },
+  } } });
+  send({ id: 0, method: 'initialize', params: { clientInfo: { name: 'T3 Code', version: sourceVersion.slice(1) } } });
+  turn(1);
+  const waitFor = (stream, marker) => new Promise(resolve => {
+    let text = '';
+    function onData(chunk) {
+      text += chunk;
+      if (text.includes(marker)) {
+        stream.off('data', onData);
+        resolve();
+      }
+    }
+    stream.on('data', onData);
+  });
+  await waitFor(child.stdout, 't3_code_orchestration_03');
+  const reloaded = waitFor(child.stderr, 'config_reloaded');
+  await writeFile(configFile, JSON.stringify({ ...config, requireCharts: false }));
+  await reloaded;
+  turn(2);
+  child.stdin.end();
+  const { code, stdout } = await exit;
+  assert.equal(code, 0);
+  const [, before, after] = stdout.trim().split('\n').map(line => JSON.parse(line).result.received.params);
+  assert.equal(before.additionalContext.t3_code_orchestration_03.value, visuals);
+  assert.equal(after.additionalContext.t3_code_orchestration_03.value,
+    visuals.replace('Answer data with a trend or comparison with a chart and show', 'Show'));
 });
 
 test('public binary applies configured writable roots to workspace-write turns', { timeout: 10000 }, async t => {

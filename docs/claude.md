@@ -30,6 +30,7 @@ launch. The configuration shape is:
 ```json
 {
   "realClaude": "/absolute/path/to/claude",
+  "requireCharts": true,
   "overrides": {
     "reviewWorkflow": true,
     "prWaiting": true,
@@ -41,6 +42,13 @@ launch. The configuration shape is:
   }
 }
 ```
+
+Set the top-level `requireCharts` to `false` to make charts optional for trends
+and comparisons. Requested visuals keep their delivery instructions. The
+proxy also preserves workspace metadata while directing the agent to follow
+each repository's version-control instructions. See [charts and multi-folder
+workspaces](usage.md#charts-and-multi-folder-workspaces). Changes apply to new
+Claude SDK processes.
 
 After coordinating any interruption, set the Claude provider's Binary path in
 T3 to the absolute path of this checkout's `bin/t3-claude-proxy.mjs`. Let T3
