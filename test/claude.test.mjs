@@ -24,19 +24,20 @@ const init = value => ({ type: 'control_request', request_id: 'init', request: {
 for (const devices of [false, true]) test(`Claude replaces the entire SDK append; devices=${devices}`, () => {
   const policy = createClaudePolicy();
   const original = devices ? fixture.appendSystemPromptWithDevices : fixture.appendSystemPrompt;
-  const result = rewriteClaudeAppend(original, policy, devices);
+  const result = rewriteClaudeAppend(original, policy);
   assert.equal(policy.diagnostics().upstreamGuidance.claudeAppend, 'unchanged');
   for (const required of [REVIEW_GUIDANCE, DELEGATE_WAITING_GUIDANCE, BROWSER_ROUTING_GUIDANCE, PR_WAITING_GUIDANCE,
     fixture.background, fixture.sendToUser]) assert.ok(result.includes(required), required);
   assert.doesNotMatch(result, /sudo -S|sudo password|These rules override memory/);
   assert.equal(result.includes(CLAUDE_DEVICE_TOOL_SEARCH), devices);
-  assert.equal(rewriteClaudeAppend(result, policy, devices), result);
+  assert.equal(rewriteClaudeAppend(result, policy), result);
+  const baseline = rewriteClaudeAppend(fixture.appendSystemPrompt, policy);
   for (const input of ['private rule', 'private rule' + original, original + '\n\nprivate rule',
     original.replace('Text you write before a tool call', 'private rule'),
     original.replace('Claude Code harness.', 'private rule'),
     fixture.appendSystemPromptWithDevices.replace('When a task needs an iOS', 'private rule')]) {
     const changed = createClaudePolicy();
-    assert.equal(rewriteClaudeAppend(input, changed, devices), result);
+    assert.equal(rewriteClaudeAppend(input, changed), baseline);
     assert.equal(changed.diagnostics().upstreamGuidance.claudeAppend, 'changed');
     assert.doesNotMatch(JSON.stringify(changed.diagnostics()), /private rule/);
   }
@@ -44,22 +45,30 @@ for (const devices of [false, true]) test(`Claude replaces the entire SDK append
 
 test('disabled overrides still deliver local standard instructions for the full Claude append', () => {
   const policy = createClaudePolicy(Object.fromEntries(Object.keys(DEFAULT_OVERRIDES).map(key => [key, false])));
-  const standard = rewriteClaudeAppend(fixture.appendSystemPromptWithDevices, policy, true);
-  assert.equal(rewriteClaudeAppend('new upstream wording', policy, true), standard);
+  const standard = rewriteClaudeAppend(fixture.appendSystemPromptWithDevices, policy);
+  const changed = rewriteClaudeAppend('new upstream wording', policy);
+  assert.equal(changed, rewriteClaudeAppend(fixture.appendSystemPrompt, policy));
+  assert.ok(!changed.includes(CLAUDE_DEVICE_TOOL_SEARCH));
   assert.ok(standard.includes(codexFixture.originalReviewText));
   assert.ok(standard.includes(CLAUDE_DEVICE_TOOL_SEARCH));
   assert.doesNotMatch(standard, /new upstream wording/);
 });
 
-test('Claude takes device availability from the hook registration, never an append heading', () => {
-  const r = createClaudeRewriter(createClaudePolicy(), { register: x => x });
-  const first = init('unreviewed');
-  first.request.hooks = { SubagentStart: [{ hookCallbackIds: ['devices'] }] };
+test('Claude browser-only SubagentStart registration does not imply device access', () => {
+  const policy = createClaudePolicy();
+  const r = createClaudeRewriter(policy, { register: x => x });
+  const first = init(fixture.appendSystemPrompt + '\n## T3 Code browser\nunknown browser text');
+  first.request.hooks = { SubagentStart: [{ hookCallbackIds: ['browser'] }] };
   r.rewriteInput(first);
-  assert.ok(first.request.appendSystemPrompt.includes(CLAUDE_DEVICE_TOOL_SEARCH));
-  const second = init(fixture.appendSystemPromptWithDevices);
-  r.rewriteInput(second);
-  assert.ok(!second.request.appendSystemPrompt.includes(CLAUDE_DEVICE_TOOL_SEARCH));
+  assert.doesNotMatch(first.request.appendSystemPrompt, /## T3 Code devices|unknown browser text/);
+  r.rewriteOutput({ type: 'control_request', request_id: 'browser-hook', request: { subtype: 'hook_callback',
+    callback_id: 'browser', input: { hook_event_name: 'SubagentStart' } } });
+  const hook = { hookEventName: 'SubagentStart', additionalContext: '## T3 Code browser\nunknown browser text' };
+  r.rewriteInput({ type: 'control_response', response: { subtype: 'success', request_id: 'browser-hook',
+    response: { hookSpecificOutput: hook } } });
+  assert.equal(hook.additionalContext, '');
+  assert.equal(policy.diagnostics().upstreamGuidance.claudeHook, 'changed');
+  assert.doesNotMatch(JSON.stringify(policy.diagnostics()), /unknown browser text/);
 });
 
 test('Claude rewrites initialize only; user, assistant and custom system prompts stay intact', () => {
@@ -130,7 +139,6 @@ test('only correlated SubagentStart device-hook responses are rewritten', () => 
   r.rewriteOutput({ type: 'control_request', request_id: 'hook-request', request: { subtype: 'hook_callback',
     callback_id: 'device-hook', input: { hook_event_name: 'SubagentStart' } } });
   const known = response('hook-request');
-  known.response.response.hookSpecificOutput.additionalContext = 'private replacement';
   r.rewriteInput(known);
   assert.ok(known.response.response.hookSpecificOutput.additionalContext.includes("Follow the user's selected workflow"));
   const replay = response('hook-request');

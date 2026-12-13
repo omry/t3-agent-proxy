@@ -58,6 +58,19 @@ test('Antigravity uses standard local wording with overrides disabled and applie
   assert.equal(r.diagnostics().tested,false);
 });
 
+test('ACP recognizes reviewed Plan and Default blocks with browser access disabled', () => {
+  for (const [key, mode] of [['instructionDefault', 'Default'], ['instructionDevices', 'Plan']]) {
+    const p = policy();
+    const request = fixture[key].replace(codex.browserTools + '\n\n', '');
+    assert.doesNotMatch(request, /## T3 Code browser/);
+    const result = rewriteAntigravityPrompt(request, p);
+    assert.ok(result.includes('interaction mode: ' + mode));
+    assert.equal(result.includes('## T3 Code devices'), key === 'instructionDevices');
+    assert.doesNotMatch(result, /## T3 Code browser/);
+    assert.equal(p.diagnostics().upstreamGuidance.acpEnvelope, 'unchanged');
+  }
+});
+
 test('ACP keeps ordinary text and never forwards a malformed T3 instruction envelope', () => {
   for (const value of [null, 'User text\n' + fixture.instructionDefault]) {
     assert.equal(rewriteAntigravityPrompt(value, policy()), value);
@@ -164,6 +177,85 @@ test('setup and resume route named T3 HTTP and stdio bridge configs without chan
   assert.throws(()=>r.rewriteInput(rpc(8,'session/new',{mcpServers:[{name:'t3-code',command:'/unsupported',args:[]}]})),/unsupported_t3_mcp_config/);
 });
 
+test('ACP uses fresh thread-scoped mode metadata and keeps lookups separate from upstream comparisons', { timeout: 10000 }, async t => {
+  const requests = [], reports = [];
+  let answer = 'plan';
+  const upstream = http.createServer(async (req, res) => {
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    const message = JSON.parse(body);
+    requests.push(message.id);
+    assert.equal(req.headers.authorization, 'test-only');
+    assert.equal(req.headers['mcp-method'], 'tools/call');
+    assert.equal(req.headers['mcp-name'], 'orchestrator_capabilities');
+    assert.equal(req.headers['mcp-protocol-version'], '2026-07-28');
+    assert.equal(message.params._meta['io.modelcontextprotocol/protocolVersion'], '2026-07-28');
+    assert.deepEqual(message.params._meta['io.modelcontextprotocol/clientCapabilities'], {});
+    assert.deepEqual(message.params.arguments, {});
+    assert.doesNotMatch(body, /USER_SENTINEL|private/);
+    if (answer === 'timeout') return;
+    const reply = { jsonrpc: '2.0', id: answer === 'wrong-id' ? 'wrong' : message.id,
+      result: { structuredContent: { parentThreadId: answer === 'wrong-thread' ? 'another' : 'test-thread',
+        interactionMode: answer === 'plan' ? 'plan' : 'default' } } };
+    if (answer === 'stream') {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('data: {"jsonrpc":"2.0","method":"notifications/progress"}\n\n');
+      res.write('data: ' + JSON.stringify(reply) + '\n\n');
+      return;
+    }
+    if (answer === 'error') reply.result.isError = true;
+    if (answer === 'invalid') reply.result.structuredContent.interactionMode = 'private invalid mode';
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(reply));
+  });
+  upstream.listen(0, '127.0.0.1');
+  await once(upstream, 'listening');
+  t.after(() => { upstream.closeAllConnections(); upstream.close(); });
+  const endpoint = 'http://127.0.0.1:' + upstream.address().port + '/mcp';
+  const r = createAntigravityRewriter({ proxy: { register: x => x }, report: code => reports.push(code),
+    modeSource: { endpoint, authorization: 'test-only', threadId: 'test-thread' } });
+  r.rewriteInput(structuredClone(initialize));
+  r.rewriteOutput({ jsonrpc: '2.0', id: 1, result: { protocolVersion: 1 } });
+  const setup = (sessionId, url, authorization) => {
+    const mcpServers = [{ name: 't3-code', type: 'http', url, headers: [{ name: 'Authorization', value: authorization }] }];
+    r.rewriteInput(rpc(2, 'session/resume', { sessionId, mcpServers }));
+    r.rewriteOutput({ jsonrpc: '2.0', id: 2, result: {} });
+  };
+  setup('s', endpoint, 'test-only');
+  setup('other', endpoint, 'other');
+  setup('different', endpoint + '/other', 'test-only');
+  const changed = fixture.instructionDefault.replace('Ordinary coding tasks', 'private changed instructions');
+  const send = async (text, session = 's') => {
+    const message = rpc(3, 'session/prompt', { sessionId: session, prompt: [{ type: 'text', text }] });
+    return (await r.rewriteInput(message)).params.prompt[0].text;
+  };
+  assert.equal(await send('ordinary user request'), 'ordinary user request');
+  for (const session of ['other', 'different']) assert.doesNotMatch(await send(changed, session), /interaction mode:|private/);
+  assert.equal(requests.length, 0);
+  const plan = await send(changed);
+  assert.match(plan, /interaction mode: Plan/);
+  assert.match(plan, /do not edit files/);
+  assert.doesNotMatch(plan, /private changed instructions/);
+  assert.ok(plan.endsWith('<user_request>\nUSER_SENTINEL\n</user_request>'));
+  assert.equal(r.diagnostics().upstreamGuidance.acpEnvelope, 'changed');
+  answer = 'stream';
+  assert.match(await send(changed), /interaction mode: Default/);
+  assert.equal(new Set(requests).size, 2);
+  answer = 'plan';
+  assert.match(await send(fixture.instructionDefault), /interaction mode: Plan/);
+  answer = 'default';
+  assert.match(await send(fixture.instructionDevices), /interaction mode: Plan/);
+  assert.equal(reports.filter(code => code === 'acp_mode_conflict').length, 2);
+  for (answer of ['wrong-id', 'wrong-thread', 'invalid', 'error']) {
+    assert.doesNotMatch(await send(changed), /interaction mode:|private/);
+  }
+  answer = 'timeout';
+  assert.match(await send(fixture.instructionDevices), /interaction mode: Plan/);
+  assert.equal(reports.filter(code => code === 'acp_mode_lookup_failed').length, 5);
+  assert.ok(reports.includes('acp_mode_unavailable'));
+  assert.doesNotMatch(JSON.stringify([reports, r.diagnostics()]), /test-thread|private|test-only/);
+});
+
 test('only ACP invocation is parsed; configuration is provider specific and private', async t => {
   // Installed T3 accepts custom Antigravity executables only under these names.
   assert.match(path.basename(realpathSync(binary)), /^(agy|antigravity)$/);
@@ -195,7 +287,8 @@ test('Antigravity executable forwards ACP and authenticated deferred MCP traffic
       {name:'create_issue',description:'private new rule',inputSchema:{type:'object'}},
       {name:'future_tool',description:'private new rule',inputSchema:{type:'object'},outputSchema:{type:'string'}}];
     let result;
-    if (message.method==='tools/list') result={tools};
+    if (message.params.name==='orchestrator_capabilities') result={structuredContent:{parentThreadId:'fake-thread',interactionMode:'plan'}};
+    else if (message.method==='tools/list') result={tools};
     else if (message.params.name==='tool_search') result={structuredContent:{tools},content:[{type:'text',text:JSON.stringify({tools})}]};
     else result={structuredContent:{next:'Completion wakes this thread, so end your turn. Do not wait on it or poll it.',threadId:'test',status:'running',timedOut:true}};
     res.writeHead(200,{'content-type':'application/json'});res.end(JSON.stringify({jsonrpc:'2.0',id:message.id,result}));
@@ -204,7 +297,8 @@ test('Antigravity executable forwards ACP and authenticated deferred MCP traffic
   t.after(()=>new Promise(resolve=>{upstream.closeAllConnections();upstream.close(resolve);}));
   const endpoint=`http://127.0.0.1:${upstream.address().port}/mcp`;
   const child=spawn(process.execPath,[binary,'acp'],{env:{...process.env,T3_ANTIGRAVITY_PROXY_REAL_ANTIGRAVITY:fake,
-    T3_ANTIGRAVITY_PROXY_CONFIG:'/tmp/no-agy-config-test.json',T3_ACP_MCP_ENDPOINT:endpoint},stdio:['pipe','pipe','pipe']});
+    T3_ANTIGRAVITY_PROXY_CONFIG:'/tmp/no-agy-config-test.json',T3_ACP_MCP_ENDPOINT:endpoint,
+    T3CODE_THREAD_ID:'fake-thread',T3_ACP_MCP_AUTHORIZATION:'test-only'},stdio:['pipe','pipe','pipe']});
   t.after(()=>child.kill('SIGKILL'));
   const closed=once(child,'close');
   let output='',stderr='',pending='';
@@ -217,7 +311,11 @@ test('Antigravity executable forwards ACP and authenticated deferred MCP traffic
     output+=chunk;pending+=chunk;
     let end;while((end=pending.indexOf('\n'))>=0){const m=JSON.parse(pending.slice(0,end));pending=pending.slice(end+1);
       if(m.id===1)child.stdin.write(JSON.stringify(setup)+'\n');
-      if(m.id===2)child.stdin.end(JSON.stringify(prompt('fake-session'))+'\n');
+      if(m.id===2) {
+        const message=prompt('fake-session');
+        message.params.prompt[0].text=fixture.instructionDefault.replace('Ordinary coding tasks','private changed guidance');
+        child.stdin.end(JSON.stringify(message)+'\n');
+      }
     }
   });
   child.stdin.write(JSON.stringify(initialize)+'\n');
@@ -228,6 +326,9 @@ test('Antigravity executable forwards ACP and authenticated deferred MCP traffic
   assert.equal(setupResult.received.mcpServers[0].env[0].value,setupResult.fallbackEndpoint);
   const result=messages[2].result;
   assert.ok(result.received.prompt[0].text.includes(REVIEW_GUIDANCE));
+  assert.match(result.received.prompt[0].text,/interaction mode: Plan/);
+  assert.doesNotMatch(result.received.prompt[0].text,/private changed guidance/);
+  assert.ok(result.check.result.structuredContent.upstreamComparison.changed.includes('acpEnvelope'));
   assert.ok(result.tools.result.tools.some(tool=>tool.name==='proxy-check'),JSON.stringify(result.tools));
   assert.ok(result.search.result.structuredContent.tools[0].description.includes('preserve task identity'));
   assert.ok(JSON.parse(result.search.result.content[0].text).tools[0].description.includes('preserve task identity'));
@@ -239,8 +340,9 @@ test('Antigravity executable forwards ACP and authenticated deferred MCP traffic
   assert.equal(result.waiting.result.structuredContent.next,WORKFLOW_WAITING_NEXT);
   assert.equal(result.waiting.result.structuredContent.timedOut,true);
   for(const name of ['check','nestedCheck'])assert.equal(result[name].result.structuredContent.provider,'antigravity');
-  assert.equal(requests.length,5);
-  assert.equal(requests[0].exposure,'deferred-proxy');
+  assert.equal(requests.length,6);
+  assert.equal(requests[0].message.params.name,'orchestrator_capabilities');
+  assert.equal(requests[1].exposure,'deferred-proxy');
   assert.equal(requests.at(-1).exposure,undefined);
   assert.equal(stderr.includes('test-only'),false);
   assert.equal(stderr.includes(endpoint),false);

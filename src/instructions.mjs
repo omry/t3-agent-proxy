@@ -500,10 +500,10 @@ export function claudeInstructions(devices, captured = false) {
   ];
 }
 
-export function acpInstructions(mode, devices, captured = false) {
+export function acpInstructions(mode, { browser = true, devices = false, captured = false } = {}) {
   return [
     ...(mode ? [mode === 'Plan' ? fixed.acpPlan : fixed.acpDefault, '\n\n'] : []),
-    ...templates.browser.at(-1), '\n\n',
+    ...(browser ? [...templates.browser.at(-1), '\n\n'] : []),
     ...(devices ? [...templates.devices.at(-1), '\n\n'] : []),
     ...orchestration(captured ? threads5611 : templates.threads.at(-1)), fixed.acpTail,
   ];

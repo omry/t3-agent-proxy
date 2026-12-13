@@ -19,7 +19,7 @@ function headersWithoutHopByHop(headers) {
   return copy;
 }
 
-async function readBounded(stream) {
+export async function readBounded(stream) {
   const chunks = [];
   let size = 0;
   for await (const chunk of stream) {

@@ -17,8 +17,8 @@ export function createClaudePolicy(overrides, report = () => {}, { requireCharts
 
 // The SDK sends T3 and launch-argument appends as one field. No part of
 // that string establishes authorship, including text after a known suffix.
-export function rewriteClaudeAppend(value, policy, devices = false) {
-  return policy.claudeAppend(value, devices);
+export function rewriteClaudeAppend(value, policy) {
+  return policy.claudeAppend(value);
 }
 
 function routeServers(servers, proxy) {
@@ -77,12 +77,14 @@ export function createClaudeRewriter(policy, proxy) {
           for (const hook of request.hooks?.SubagentStart ?? []) {
             for (const id of hook.hookCallbackIds ?? []) if (typeof id === 'string') subagentHookIds.add(id);
           }
-          request.appendSystemPrompt = rewriteClaudeAppend(request.appendSystemPrompt, policy, subagentHookIds.size > 0);
+          // T3 also registers SubagentStart for browser-only sessions.
+          // The IDs correlate callbacks, they do not identify capabilities.
+          request.appendSystemPrompt = rewriteClaudeAppend(request.appendSystemPrompt, policy);
         } else if (initialized && request?.subtype === 'mcp_set_servers') routeServers(request.servers, proxy);
       } else if (message?.type === 'control_response' && pendingHooks.delete(message.response?.request_id)) {
         const hook = message.response?.response?.hookSpecificOutput;
         if (message.response.subtype === 'success' && hook?.hookEventName === 'SubagentStart' && typeof hook.additionalContext === 'string') {
-          hook.additionalContext = policy.claudeDeviceHook(hook.additionalContext);
+          hook.additionalContext = policy.claudeHook(hook.additionalContext);
         }
       }
       return message;
