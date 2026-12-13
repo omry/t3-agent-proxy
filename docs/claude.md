@@ -48,11 +48,8 @@ Set `"requireIssueLinking": false` at the top level to make
 [issue linking](usage.md#issue-linking) optional. The default is `true`.
 
 Set the top-level `requireCharts` to `false` to make charts optional for trends
-and comparisons. Requested visuals keep their delivery instructions. The
-proxy also preserves workspace metadata while directing the agent to follow
-each repository's version-control instructions. See [charts and multi-folder
-workspaces](usage.md#charts-and-multi-folder-workspaces). Changes apply to new
-Claude SDK processes.
+and comparisons. Requested visuals keep their delivery instructions. Changes
+apply to new Claude SDK processes.
 
 After coordinating any interruption, set the Claude provider's Binary path in
 T3 to the absolute path of this checkout's `bin/t3-claude-proxy.mjs`. Let T3
@@ -79,11 +76,16 @@ The captured T3 nightly `0.1.14-nightly.20261202.5611` uses Claude Agent SDK
 system-prompt append in an `initialize` control request and HTTP MCP endpoints
 through `--mcp-config`. The wrapper also handles `mcp_set_servers` reconnections
 and correlated `SubagentStart` device guidance returned by T3's hook callback.
-Normal CLI invocations, version probes, user messages, custom system prompts,
-and user launch-argument append text pass through. The proxy rebuilds the identified T3
-append from local instructions. If it cannot identify the end of the T3
-append or separate an unfamiliar trailing device section from a user append,
-it preserves the ambiguous text and reports the missing comparison.
+Normal CLI invocations, version probes, user messages and separately supplied
+system prompts pass through.
+
+The proxy compares the complete `appendSystemPrompt` field with reviewed
+snapshots and replaces it with local instructions. T3 gives custom launch
+appends and workspace details in this field no separate author markers.
+Both are omitted, and either can cause a changed comparison. Send essential
+custom instructions in a separate user message. The wrapper uses the SDK's
+`SubagentStart` callback registration to select device guidance and replaces
+the corresponding hook's additional context with local wording.
 
 The SDK does not supply T3's version on this boundary. Claude diagnostics report
 the version as unknown and compatibility as guarded by captured guidance.

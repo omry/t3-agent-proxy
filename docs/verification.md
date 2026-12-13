@@ -7,18 +7,25 @@ descriptions. Earlier entries below record results for previous versions.
 Their observations about passing unfamiliar wording through do not describe
 this policy.
 
-All 394 automated tests passed locally. Coverage includes changed and extra
+All 396 automated tests passed locally. Coverage includes changed and extra
 blocks, disabled overrides, unsupported versions, structured and JSON-text
-deferred search, and the independent upstream comparison. Tests also check
-that ambiguous provider boundaries retain user text and yield an unknown
-comparison.
+deferred search, and the independent upstream comparison. Tests verify that
+an extra instruction after the captured Claude append and a changed ACP mode
+heading both trigger a changed comparison. Neither reaches the agent. The
+tests also check separate user messages, ACP mode-only snapshots and rejection
+of malformed ACP framing.
+
+Claude Agent SDK 0.3.321 launched the wrapper with a fake CLI and MCP server.
+The CLI received local instructions and the original user message. The extra
+launch text was absent. Native Claude and Antigravity 1.5.30 initialization
+checks passed without inference.
 
 Isolated Codex 0.177.4 checks used a fake MCP server and a fake model. They
 covered the legacy capture and nightly 5611, including a 5611 run with all
 seven overrides off. Codex retained a new tool and its input schema without
 its upstream description. The diagnostic identified changed descriptions,
 and the next model request omitted an unreviewed instruction added during
-reinjection. Native Claude and Antigravity initialization checks also passed.
+reinjection.
 
 These checks did not run the new policy in a live T3 session. Live verification
 is still required before release.

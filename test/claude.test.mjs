@@ -21,45 +21,45 @@ const fake = fileURLToPath(new URL('./fixtures/fake-claude.mjs', import.meta.url
 const sdkArgs = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--print'];
 const init = value => ({ type: 'control_request', request_id: 'init', request: { subtype: 'initialize', appendSystemPrompt: value } });
 
-for (const devices of [false, true]) test(`Claude captured append rewrites shared policies; devices=${devices}`, () => {
+for (const devices of [false, true]) test(`Claude replaces the entire SDK append; devices=${devices}`, () => {
   const policy = createClaudePolicy();
   const original = devices ? fixture.appendSystemPromptWithDevices : fixture.appendSystemPrompt;
-  const suffix = '\n\nUser policy: '+codexFixture.originalReviewText+'\n'+fixture.devices;
-  const result = rewriteClaudeAppend(original + suffix, policy);
-  for (const required of [REVIEW_GUIDANCE, DELEGATE_WAITING_GUIDANCE, BROWSER_ROUTING_GUIDANCE, PR_WAITING_GUIDANCE]) assert.ok(result.includes(required), required);
-  assert.equal(result.slice(-suffix.length), suffix);
-  assert.equal(result.slice(0, -suffix.length).includes('sudo -S'), false);
-  assert.equal(result.slice(0, -suffix.length).includes('sudo password'), false);
-  assert.ok(result.includes(fixture.background));
-  assert.ok(result.includes(fixture.sendToUser));
-  if (devices) {
-    assert.ok(result.includes("Follow the user's selected workflow and device tools."));
-    assert.ok(result.includes(CLAUDE_DEVICE_TOOL_SEARCH));
-    assert.equal(result.slice(0, -suffix.length).includes('These rules override memory'), false);
+  const result = rewriteClaudeAppend(original, policy, devices);
+  assert.equal(policy.diagnostics().upstreamGuidance.claudeAppend, 'unchanged');
+  for (const required of [REVIEW_GUIDANCE, DELEGATE_WAITING_GUIDANCE, BROWSER_ROUTING_GUIDANCE, PR_WAITING_GUIDANCE,
+    fixture.background, fixture.sendToUser]) assert.ok(result.includes(required), required);
+  assert.doesNotMatch(result, /sudo -S|sudo password|These rules override memory/);
+  assert.equal(result.includes(CLAUDE_DEVICE_TOOL_SEARCH), devices);
+  assert.equal(rewriteClaudeAppend(result, policy, devices), result);
+  for (const input of ['private rule', 'private rule' + original, original + '\n\nprivate rule',
+    original.replace('Text you write before a tool call', 'private rule'),
+    original.replace('Claude Code harness.', 'private rule'),
+    fixture.appendSystemPromptWithDevices.replace('When a task needs an iOS', 'private rule')]) {
+    const changed = createClaudePolicy();
+    assert.equal(rewriteClaudeAppend(input, changed, devices), result);
+    assert.equal(changed.diagnostics().upstreamGuidance.claudeAppend, 'changed');
+    assert.doesNotMatch(JSON.stringify(changed.diagnostics()), /private rule/);
   }
-  assert.equal(rewriteClaudeAppend(result, policy), result);
 });
 
-test('all-disabled Claude overrides preserve the full append', () => {
+test('disabled overrides still deliver local standard instructions for the full Claude append', () => {
   const policy = createClaudePolicy(Object.fromEntries(Object.keys(DEFAULT_OVERRIDES).map(key => [key, false])));
-  assert.equal(rewriteClaudeAppend(fixture.appendSystemPromptWithDevices, policy), fixture.appendSystemPromptWithDevices);
+  const standard = rewriteClaudeAppend(fixture.appendSystemPromptWithDevices, policy, true);
+  assert.equal(rewriteClaudeAppend('new upstream wording', policy, true), standard);
+  assert.ok(standard.includes(codexFixture.originalReviewText));
+  assert.ok(standard.includes(CLAUDE_DEVICE_TOOL_SEARCH));
+  assert.doesNotMatch(standard, /new upstream wording/);
 });
 
-test('Claude leaves ordinary prompts and changed envelope boundaries untouched', () => {
-  for (const value of [codexFixture.context, 'User text\n'+fixture.appendSystemPrompt,
-    fixture.appendSystemPrompt.replace('Text you write before a tool call', 'New T3 wording'),
-    fixture.appendSystemPrompt.replace('Claude Code harness.', 'another harness.'), null, undefined]) {
-    assert.equal(rewriteClaudeAppend(value, createClaudePolicy()), value);
-  }
-});
-
-test('unknown Claude device text stays visible while other known rules are repaired', () => {
-  const original = fixture.appendSystemPromptWithDevices.replace('When a task needs an iOS', 'Changed device rule: when a task needs an iOS');
-  const reports = [];
-  const result = rewriteClaudeAppend(original, createClaudePolicy(), code => reports.push(code));
-  assert.ok(result.includes(REVIEW_GUIDANCE));
-  assert.ok(result.includes(original.slice(original.indexOf('\n## T3 Code devices'))));
-  assert.ok(reports.includes('unrecognized_claude_device_guidance'));
+test('Claude takes device availability from the hook registration, never an append heading', () => {
+  const r = createClaudeRewriter(createClaudePolicy(), { register: x => x });
+  const first = init('unreviewed');
+  first.request.hooks = { SubagentStart: [{ hookCallbackIds: ['devices'] }] };
+  r.rewriteInput(first);
+  assert.ok(first.request.appendSystemPrompt.includes(CLAUDE_DEVICE_TOOL_SEARCH));
+  const second = init(fixture.appendSystemPromptWithDevices);
+  r.rewriteInput(second);
+  assert.ok(!second.request.appendSystemPrompt.includes(CLAUDE_DEVICE_TOOL_SEARCH));
 });
 
 test('Claude rewrites initialize only; user, assistant and custom system prompts stay intact', () => {
@@ -130,6 +130,7 @@ test('only correlated SubagentStart device-hook responses are rewritten', () => 
   r.rewriteOutput({ type: 'control_request', request_id: 'hook-request', request: { subtype: 'hook_callback',
     callback_id: 'device-hook', input: { hook_event_name: 'SubagentStart' } } });
   const known = response('hook-request');
+  known.response.response.hookSpecificOutput.additionalContext = 'private replacement';
   r.rewriteInput(known);
   assert.ok(known.response.response.hookSpecificOutput.additionalContext.includes("Follow the user's selected workflow"));
   const replay = response('hook-request');
@@ -192,10 +193,11 @@ test('Claude executable forwards SDK traffic, repairs authenticated MCP metadata
   let output = '', stderr = '';
   child.stdout.on('data', chunk => { output += chunk; }); child.stderr.on('data', chunk => { stderr += chunk; });
   const user = { type: 'user', message: { role: 'user', content: codexFixture.originalReviewText }, parent_tool_use_id: null, session_id: '' };
-  child.stdin.end(JSON.stringify(init(fixture.appendSystemPrompt))+'\n'+JSON.stringify(user)+'\n');
+  child.stdin.end(JSON.stringify(init(fixture.appendSystemPrompt + '\n\nprivate launch suffix'))+'\n'+JSON.stringify(user)+'\n');
   assert.equal((await closed)[0], 0, stderr);
   const messages = output.trim().split('\n').map(line => JSON.parse(line));
   assert.ok(messages[0].response.response.received.appendSystemPrompt.includes(REVIEW_GUIDANCE));
+  assert.doesNotMatch(messages[0].response.response.received.appendSystemPrompt, /private launch suffix/);
   const result = JSON.parse(messages[1].result);
   assert.deepEqual(result.message, user);
   assert.ok(result.tools.result.tools[0].description.includes(DELEGATE_WAITING_GUIDANCE));

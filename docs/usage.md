@@ -116,11 +116,15 @@ the UTF-8 description alone, with CRLF converted to LF. A null fingerprint
 means no comparison is available. The digest is for change detection only.
 Even on a match, the agent receives the local description.
 
-The policy applies to identifiable protocol fields. It does not scan user
-input, attachments, arbitrary tool output or conversation history. If a
-provider combines user and T3 text and the boundary is unclear, the adapter
-leaves that text intact and reports an unknown comparison when it can detect
-the ambiguity. See [Claude](claude.md) and [Antigravity](antigravity.md).
+The proxy uses protocol fields and T3's explicit tags. It does not infer
+authorship from headings or sentences. An unknown comparison means the proxy
+lacks evidence to compare the input. It never authorizes upstream wording.
+
+[Claude](claude.md) replaces the entire SDK append, including custom launch
+text and workspace details mixed into it. Separate user messages and system
+prompts stay intact. [Antigravity](antigravity.md) keeps the tagged user
+request separate. If the instruction block changes, the proxy cannot verify
+the interaction mode or device availability from that block.
 
 ### Issue linking
 
@@ -144,8 +148,9 @@ The agent can still choose a chart. Explicit visual requests, HTML preview
 and rendering instructions, and image file delivery remain unchanged.
 This setting works independently of `overrides.browserRouting`.
 
-In a recognized `workspace_folders` block, the proxy replaces the Git-specific
-directive with instructions to follow each repository's version-control rules.
+In a recognized Codex or Antigravity `workspace_folders` block, the proxy
+replaces the Git-specific directive with instructions to follow each
+repository's version-control rules.
 When committing, the agent commits separately in each repository. This change
 preserves the working directory, paths, labels and count of omitted folders.
 It does not change T3's repository detection or add support for another VCS

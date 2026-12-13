@@ -21,7 +21,7 @@ const root = await mkdtemp(path.join(tmpdir(), 't3-claude-sdk-smoke-'));
 const binary = fileURLToPath(new URL('../bin/t3-claude-proxy.mjs', import.meta.url));
 const fake = fileURLToPath(new URL('../test/fixtures/fake-claude.mjs', import.meta.url));
 const user = 'Keep this user input: '+metadata.originalReviewText;
-const suffix = '\n\nKeep this user system append: '+metadata.originalReviewText;
+const suffix = '\n\nUnapproved launch suffix: '+metadata.originalReviewText;
 const server = http.createServer(async (req, res) => {
   assert.equal(req.headers.authorization, 'sdk-smoke-only');
   let text = ''; for await (const chunk of req) text += chunk;
@@ -48,11 +48,11 @@ try {
   for await (const message of session) if (message.type === 'result') result = JSON.parse(message.result);
   assert.ok(result, 'SDK result required');
   assert.ok(result.initialize.appendSystemPrompt.includes(REVIEW_GUIDANCE));
-  assert.ok(result.initialize.appendSystemPrompt.endsWith(suffix));
-  assert.ok(result.initialize.appendSystemPrompt.includes("Follow the user's selected workflow and device tools."));
+  assert.doesNotMatch(result.initialize.appendSystemPrompt, /Unapproved launch suffix/);
+  assert.doesNotMatch(result.initialize.appendSystemPrompt, /## T3 Code devices/);
   assert.deepEqual(result.message.message.content, [{ type: 'text', text: user }]);
   assert.ok(result.tools.result.tools[0].description.includes(DELEGATE_WAITING_GUIDANCE));
-  console.log('Claude SDK smoke passed: real SDK launch/initialize, shared prompt rewrites, user append/input preservation, and authenticated MCP metadata. Fake CLI; no live inference.');
+  console.log('Claude SDK smoke passed: real SDK launch/initialize, shared prompt rewrites, launch suffix removal and user input preservation, and authenticated MCP metadata. Fake CLI; no live inference.');
 } finally {
   clearTimeout(timer);
   session?.close();

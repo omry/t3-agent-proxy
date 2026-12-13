@@ -44,7 +44,10 @@ for (const key of ['instructionDefault','instructionDevices']) test(`Antigravity
 
 test('Antigravity uses standard local wording with overrides disabled and applies policy on unsupported versions', () => {
   const disabled=Object.fromEntries(Object.keys(DEFAULT_OVERRIDES).map(k=>[k,false]));
-  assert.equal(rewriteAntigravityPrompt(fixture.instructionDevices,policy(disabled)),fixture.instructionDevices);
+  const standard = rewriteAntigravityPrompt(fixture.instructionDevices,policy(disabled));
+  assert.ok(standard.includes(codex.originalReviewText));
+  assert.ok(standard.includes('interaction mode: Plan'));
+  assert.ok(standard.includes('## T3 Code devices'));
   for (const p of [createAntigravityPolicy('0.2.0'),createAntigravityPolicy(null)]) {
     assert.equal(rewriteAntigravityPrompt(fixture.instructionDevices,p),rewriteAntigravityPrompt(fixture.instructionDevices,policy()));
     assert.equal(p.diagnostics().fixSet,null);
@@ -55,13 +58,23 @@ test('Antigravity uses standard local wording with overrides disabled and applie
   assert.equal(r.diagnostics().tested,false);
 });
 
-test('changed envelope and ordinary text are not scanned as application context', () => {
-  const reports=[];
-  for (const value of [null,'User text\n'+fixture.instructionDefault,fixture.instructionDefault.replace('<user_request>','<changed>'),
-    fixture.instructionDefault.replace('interaction mode: Default','changed mode: Default')]) {
-    assert.equal(rewriteAntigravityPrompt(value,policy(),code=>reports.push(code)),value);
+test('ACP keeps ordinary text and never forwards a malformed T3 instruction envelope', () => {
+  for (const value of [null, 'User text\n' + fixture.instructionDefault]) {
+    assert.equal(rewriteAntigravityPrompt(value, policy()), value);
   }
-  assert.ok(reports.includes('unrecognized_antigravity_prompt'));
+  const reports = [];
+  const malformed = fixture.instructionDefault.replace('<user_request>', '<changed>');
+  assert.throws(() => rewriteAntigravityPrompt(malformed, policy(), code => reports.push(code)), /unrecognized_antigravity_prompt/);
+  assert.deepEqual(reports, ['unrecognized_antigravity_prompt']);
+});
+
+test('ACP compares session append as a complete field even if the PR tags change', () => {
+  const r = ready();
+  const systemPrompt = { append: 'private new rule' };
+  r.rewriteInput(rpc(7, 'session/new', { mcpServers: [], _meta: { antigravity: { systemPrompt } } }));
+  assert.ok(systemPrompt.append.includes(PR_WAITING_GUIDANCE));
+  assert.doesNotMatch(systemPrompt.append, /private new rule/);
+  assert.equal(r.diagnostics().upstreamGuidance.acpAppend, 'changed');
 });
 
 test('ACP rewrites only successful T3 sessions, preserves attachments, mode and replies', () => {
@@ -96,6 +109,26 @@ test('ACP does not scan attachment text or external context for instruction enve
   r.rewriteInput(withEnvelope);
   assert.deepEqual(withEnvelope.params.prompt[0], external);
   assert.ok(withEnvelope.params.prompt[1].text.includes(REVIEW_GUIDANCE));
+});
+
+test('ACP keeps a plain user request after app context even if it starts with the runtime tag', () => {
+  const message = rpc(22, 'session/prompt', { sessionId: 's', prompt: [
+    { type: 'text', text: '<external_project_context>context</external_project_context>' },
+    { type: 'text', text: '<runtime_info>my example</runtime_info>' },
+  ] });
+  const original = structuredClone(message);
+  assert.deepEqual(ready().rewriteInput(message), original);
+});
+
+test('ACP accepts complete mode-only snapshots when T3 sends no tool instructions', () => {
+  for (const key of ['instructionDefault', 'instructionDevices']) {
+    const captured = fixture[key];
+    const input = captured.slice(0, captured.indexOf('\n\n## T3 Code browser')) +
+      captured.slice(captured.indexOf('\n</t3_code_instructions>'));
+    const p = policy();
+    assert.equal(rewriteAntigravityPrompt(input, p), input);
+    assert.equal(p.diagnostics().upstreamGuidance.acpEnvelope, 'unchanged');
+  }
 });
 
 test('failed setup replies and non-T3 clients never enable prompt rewriting', () => {

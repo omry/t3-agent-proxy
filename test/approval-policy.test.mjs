@@ -78,38 +78,28 @@ test('a new T3 context key is withheld on delivery and reinjection without touch
   assert.deepEqual(comparison(policy).changed, ['newContext']);
 });
 
-test('provider envelopes discard new prose while preserving the interaction mode and user suffix', () => {
-  for (const [policy, rewrite, input] of [
-    [createClaudePolicy(), rewriteClaudeAppend, claude.appendSystemPrompt + '\n\nUSER_SENTINEL'],
-    [createAntigravityPolicy(acp.sourceVersion), rewriteAntigravityPrompt, acp.instructionDevices],
-  ]) {
-    rewrite(input, policy);
-    assert.equal(comparison(policy).status, 'unchanged');
-    const changed = input.replace('Ordinary coding tasks', 'Private new instruction. Ordinary coding tasks');
-    const output = rewrite(changed, policy);
-    assert.doesNotMatch(output, /Private new instruction/);
-    assert.ok(output.includes(REVIEW_GUIDANCE));
-    assert.ok(output.endsWith(input.slice(input.indexOf('USER_SENTINEL'))));
-    assert.equal(output.includes('interaction mode: Plan'), input.includes('interaction mode: Plan'));
-    assert.deepEqual(comparison(policy).changed, ['providerInstructions']);
-  }
+test('a suffix after the entire captured Claude append is detected before replacement', () => {
+  const policy = createClaudePolicy();
+  const expected = rewriteClaudeAppend(claude.appendSystemPrompt, policy);
+  assert.equal(comparison(policy).status, 'unchanged');
+  const input = claude.appendSystemPrompt + '\n\nPrivate appended instruction';
+  assert.equal(rewriteClaudeAppend(input, policy), expected);
+  assert.deepEqual(comparison(policy).changed, ['claudeAppend']);
+  assert.doesNotMatch(JSON.stringify(policy.diagnostics()), /Private appended instruction/);
 });
 
-test('ambiguous provider boundaries keep user text and make comparison evidence incomplete', () => {
-  for (const [policy, rewrite, value, surface] of [
-    [createClaudePolicy(), rewriteClaudeAppend,
-      claude.appendSystemPrompt.replace('Text you write before', 'Changed ending before'), 'claudeEnvelope'],
-    [createClaudePolicy(), rewriteClaudeAppend,
-      claude.appendSystemPromptWithDevices.replace('When a task needs', 'Changed device text needs'), 'claudeDeviceBoundary'],
-    [createAntigravityPolicy(acp.sourceVersion), rewriteAntigravityPrompt,
-      acp.instructionDefault.replace('<user_request>', '<different_request>'), 'acpEnvelope'],
-  ]) {
-    const input = value + '\n\nPrivate user suffix';
-    assert.ok(rewrite(input, policy).endsWith('Private user suffix'));
-    assert.equal(comparison(policy).status, 'unknown');
-    assert.deepEqual(comparison(policy).unknown, [surface]);
-    assert.doesNotMatch(JSON.stringify(policy.diagnostics()), /Private user suffix/);
-  }
+test('ACP compares the whole tagged block and leaves the separate user request intact', () => {
+  const policy = createAntigravityPolicy(acp.sourceVersion);
+  const original = rewriteAntigravityPrompt(acp.instructionDevices, policy);
+  assert.match(original, /interaction mode: Plan/);
+  assert.equal(comparison(policy).status, 'unchanged');
+  const changed = acp.instructionDevices.replace('Ordinary coding tasks', 'Private new instruction');
+  const output = rewriteAntigravityPrompt(changed, policy);
+  assert.doesNotMatch(output, /Private new instruction/);
+  assert.ok(output.includes(REVIEW_GUIDANCE));
+  assert.ok(output.endsWith('<user_request>\nUSER_SENTINEL\n</user_request>'));
+  assert.deepEqual(comparison(policy).changed, ['acpEnvelope']);
+  assert.equal(output, rewriteAntigravityPrompt(changed.replace('interaction mode: Plan', 'changed mode'), policy));
 });
 
 test('unfamiliar result hints never promise a wakeup on a finished task', () => {

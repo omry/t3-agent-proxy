@@ -185,6 +185,10 @@ const issueLinkDescription = ["optionalIssueLinking",
   "",
 ];
 
+const pr5611 = [
+  "<pull_request_linking>\n", prWaitRule, " ", prTools4928, issueLinkRule, "\n</pull_request_linking>",
+];
+
 const threads5611 = [
   "- `t3_thread_launch` and `create_threads` make new top-level threads, only when the user asks for a new thread. \"Subagent\", \"delegate\", and \"parallel\" never mean one. Worktree thread: set `workspaceStrategy`. Honor a requested base. Otherwise independent work uses the default branch as `remote/branch` with `startFromOrigin:true`; with no remote, use the local default. Required unpublished commits and dependent work use their local base. Shell worktrees don't bind it, and no checkout setup in its prompt. No `workspaceStrategy`: project root, not your worktree.\n- Given a thread id, `t3_thread_read` it before you answer about it. Asked to settle a thread, this one too: `t3_thread_organize`.\n",
   environmentHandoff,
@@ -355,14 +359,7 @@ export const templates = {
     [
       prLinking,
     ],
-    [
-      "<pull_request_linking>\n",
-      prWaitRule,
-      " ",
-      prTools4928,
-      issueLinkRule,
-      "\n</pull_request_linking>",
-    ],
+    pr5611,
     [
       "<pull_request_linking>\n",
       prWaitRule,
@@ -487,14 +484,27 @@ export const fixed = {
   "workspaceDirective": "This project spans several folders. Follow each repository's version-control instructions. When committing, commit separately in each repository."
 };
 
-// Only complete provider captures can select an older envelope. Both 5611
-// and the current layout share the review and visual instructions.
-export function providerEnvelopes({ claude, mode, devices }) {
-  const prefix = claude ? '\n\n' : (mode === 'Plan' ? fixed.acpPlan : fixed.acpDefault) + '\n\n';
-  const tail = claude ? fixed.claudeBackground + fixed.claudeAppendEnd : fixed.acpTail;
-  const tools = claude ? [] : [templates.browser.at(-1), ...(devices ? [templates.devices.at(-1)] : [])];
-  return [threads5611, templates.threads.at(-1)].map(threads => {
-    const sections = [...tools, templates.review.at(-1), threads, templates.visuals.at(-1)];
-    return [prefix, ...sections.flatMap((section, i) => i ? ['\n\n', ...section] : section), tail];
-  });
+// Snapshot comparisons never supply fragments to either provider.
+const orchestration = threads => [
+  ...templates.review.at(-1), '\n\n', ...threads, '\n\n', ...templates.visuals.at(-1),
+];
+
+export function claudeInstructions(devices, captured = false) {
+  return [
+    "<runtime_info>In case you're asked: you are running in T3 Code through the Claude Code harness.",
+    fixed.runtimeSuffix, '</runtime_info>\n\n',
+    ...(captured ? pr5611 : templates.pr.at(-1)),
+    '\n\n', ...orchestration(captured ? threads5611 : templates.threads.at(-1)),
+    fixed.claudeBackground, fixed.claudeAppendEnd,
+    ...(devices ? ['\n', claudeDevices5611, '\n'] : []),
+  ];
+}
+
+export function acpInstructions(mode, devices, captured = false) {
+  return [
+    ...(mode ? [mode === 'Plan' ? fixed.acpPlan : fixed.acpDefault, '\n\n'] : []),
+    ...templates.browser.at(-1), '\n\n',
+    ...(devices ? [...templates.devices.at(-1), '\n\n'] : []),
+    ...orchestration(captured ? threads5611 : templates.threads.at(-1)), fixed.acpTail,
+  ];
 }

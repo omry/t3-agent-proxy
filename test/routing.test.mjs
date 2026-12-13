@@ -105,7 +105,7 @@ test('routing switches default on and reject non-boolean values', () => {
   for (const key of ['prToolRouting', 'deviceRouting']) assert.throws(() => resolveOverrides({ [key]: 'true' }));
 });
 
-test('browser and device sections use separate pinned text even when both change', () => {
+test('Codex compares the complete tools field and ignores headings in unfamiliar text', () => {
   for (const enabled of [true, false]) {
     const policy = createPolicy(version, () => {}, { deviceRouting: enabled, browserRouting: false });
     const value = '## T3 Code browser\nprivate browser instructions\n\n' + fixture.devices + '\n## Other tools\nprivate instructions';
@@ -115,8 +115,8 @@ test('browser and device sections use separate pinned text even when both change
     const output = message.params.additionalContext.t3_code_tools.value;
     assert.ok(output.startsWith('## T3 Code browser\n'));
     assert.doesNotMatch(output, /private|Other tools/);
-    assert.equal(policy.diagnostics().upstreamGuidance.browser, 'changed');
-    assert.equal(policy.diagnostics().upstreamGuidance.devices, 'changed');
+    assert.equal(policy.diagnostics().upstreamGuidance.tools, 'changed');
+    assert.equal(policy.rewriteContext('t3_code_tools', 'new text without any headings'), output);
     assert.equal(output.includes(deviceRule), !enabled);
   }
 });
