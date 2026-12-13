@@ -74,13 +74,13 @@ for (const reviewWorkflow of [false, true]) for (const prWaiting of [false, true
       'browserRouting', 'delegateWaitingRecovery', 'deviceRouting', 'environmentRouting', 'fixerAssignment',
       'prToolRouting', 'prWaiting', 'reviewToolRouting', 'reviewWorkflow', 'sudoAuthentication',
     ]);
-    assert.ok(data.expected.reviewWorkflow.includes(reviewWorkflow ? 'workflow controls' : 'preserves T3'));
-    assert.ok(data.expected.prWaiting.includes(prWaiting ? 'workflow controls' : 'preserves T3'));
-    assert.ok(data.expected.browserRouting.includes(browserRouting ? 'authenticated API, CLI, or connector' : 'preserves T3'));
-    assert.ok(data.expected.environmentRouting.includes(environmentRouting ? 'T3 environment tools' : 'preserves T3'));
-    assert.ok(data.expected.reviewToolRouting.includes(reviewWorkflow ? 'available review tools' : 'preserves T3'));
-    assert.ok(data.expected.fixerAssignment.includes(reviewWorkflow ? 'assigns who fixes' : 'preserves T3'));
-    assert.ok(data.expected.delegateWaitingRecovery.includes(reviewWorkflow ? 'bounded delegate waits' : 'preserves T3'));
+    assert.ok(data.expected.reviewWorkflow.includes(reviewWorkflow ? 'workflow controls' : 'approved standard T3'));
+    assert.ok(data.expected.prWaiting.includes(prWaiting ? 'workflow controls' : 'approved standard T3'));
+    assert.ok(data.expected.browserRouting.includes(browserRouting ? 'authenticated API, CLI, or connector' : 'approved standard T3'));
+    assert.ok(data.expected.environmentRouting.includes(environmentRouting ? 'T3 environment tools' : 'approved standard T3'));
+    assert.ok(data.expected.reviewToolRouting.includes(reviewWorkflow ? 'available review tools' : 'approved standard T3'));
+    assert.ok(data.expected.fixerAssignment.includes(reviewWorkflow ? 'assigns who fixes' : 'approved standard T3'));
+    assert.ok(data.expected.delegateWaitingRecovery.includes(reviewWorkflow ? 'bounded delegate waits' : 'approved standard T3'));
     const text = check.result.content[0].text;
     assert.ok(text.startsWith('Proxy check: local facts\nT3 version: 0.1.3\nCompatibility: covered by exact-version automated tests.'));
     assert.ok(text.includes(`Review workflow override: ${reviewWorkflow ? 'enabled' : 'disabled'}`));

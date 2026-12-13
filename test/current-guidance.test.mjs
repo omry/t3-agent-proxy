@@ -69,16 +69,16 @@ for (const enabled of [false, true]) {
   });
 }
 
-test('unrecognized 5305 device guidance stays unchanged with a content-free warning', () => {
+test('unrecognized 5305 device guidance uses local text with a content-free warning', () => {
   const events = [];
   const policy = createPolicy(fixture.sourceVersion.slice(1), event => events.push(event));
   const value = fixture.devices.replace('A recipe in a task you were delegated is not that ask.', 'private changed device rule');
   const message = { method: 'turn/start', params: { additionalContext: {
     t3_code_tools: { kind: 'application', value },
   } } };
-  const before = structuredClone(message);
   policy.rewriteDeveloperContext(message);
-  assert.deepEqual(message, before);
+  assert.doesNotMatch(JSON.stringify(message), /private changed/);
+  assert.match(message.params.additionalContext.t3_code_tools.value, /Follow the user's selected workflow/);
   assert.ok(events.includes('unrecognized_device_routing_guidance'));
   assert.ok(!events.join(' ').includes('private changed device rule'));
 });

@@ -1,7 +1,7 @@
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createGuidancePolicy } from './policy.mjs';
-import { routingRules } from './routing.mjs';
+import { templates, fixed } from './instructions.mjs';
 import { startMcpProxy } from './mcp-proxy.mjs';
 import { MAX_FRAME_BYTES } from './framing.mjs';
 import { runProcess } from './process.mjs';
@@ -10,7 +10,8 @@ const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(n
   fileURLToPath(new URL(`../bin/${name}`, import.meta.url)));
 const RUNTIME_START = "<runtime_info>In case you're asked: you are running in T3 Code through the Claude Code harness.";
 // Exact end of T3's captured 5611 append. User launch-argument appends follow it.
-export const CLAUDE_APPEND_END = '\n### Text the user must read mid-turn\n\nText you write before a tool call may reach the user only as a one-line summary. When the user must read something in full before your turn ends, such as a draft, a code block, or what a question you\'re about to ask refers to, send it with `send_to_user`. Put everything else in your final reply.\n';
+export const CLAUDE_APPEND_END = fixed.claudeAppendEnd;
+const deviceSections = templates.claudeDevices.flatMap(([[, standard, override]]) => [standard, override]);
 
 export function createClaudePolicy(overrides, report = () => {}, { requireCharts, requireIssueLinking } = {}) {
   // Claude's SDK carries no T3 version. Do not invent one or claim a version match.
@@ -19,29 +20,28 @@ export function createClaudePolicy(overrides, report = () => {}, { requireCharts
     guidanceSourceVersion: '0.1.14-nightly.20261202.5611', provider: 'claude' }, report, overrides);
 }
 
-function rewriteDeviceSection(value, policy, report) {
-  const known = routingRules.deviceRouting.tools.flat().find(section => section === value);
-  if (!known) { report('unrecognized_claude_device_guidance'); return value; }
+function rewriteDeviceSection(value, policy) {
+  if (!value.startsWith('## T3 Code devices\n')) return value;
   return policy.rewriteContext('t3_code_tools', value);
 }
 
 export function rewriteClaudeAppend(value, policy, report = () => {}) {
-  if (typeof value !== 'string' || !value.startsWith(RUNTIME_START)) return value;
+  if (typeof value !== 'string' || !value.startsWith('<runtime_info>')) return value;
   const start = value.indexOf('\n\n## T3 Code orchestration\n\n');
   const marker = value.indexOf(CLAUDE_APPEND_END, start);
-  if (start < 0 || marker < 0) { report('unrecognized_claude_prompt'); return value; }
+  if (!value.startsWith(RUNTIME_START) || start < 0 || marker < 0) { policy.unknown('claudeEnvelope'); report('unrecognized_claude_prompt'); return value; }
   const end = marker + CLAUDE_APPEND_END.length;
   let tail = value.slice(end);
   // Rewrite a complete captured device section only. Preserve user append text.
   if (tail.startsWith('\n## T3 Code devices\n')) {
-    const section = routingRules.deviceRouting.tools.flat().find(text =>
+    const section = deviceSections.find(text =>
       tail.startsWith('\n' + text + '\n') &&
       (tail.length === text.length + 2 || tail[text.length + 2] === '\n'));
-    if (section) tail = '\n' + rewriteDeviceSection(section, policy, report) + tail.slice(section.length + 1);
-    else report('unrecognized_claude_device_guidance');
+    if (section) tail = '\n' + rewriteDeviceSection(section, policy) + tail.slice(section.length + 1);
+    else { policy.unknown('claudeDeviceBoundary'); report('unrecognized_claude_device_guidance'); }
   }
   const runtime = policy.rewriteContext('t3_code_runtime', value.slice(0, start));
-  const orchestration = policy.rewriteContext('t3_code_orchestration_01', value.slice(start, end));
+  const orchestration = policy.providerInstructions(value.slice(start, end));
   return runtime + orchestration + tail;
 }
 
@@ -104,7 +104,7 @@ export function createClaudeRewriter(policy, proxy, report = () => {}) {
       } else if (message?.type === 'control_response' && pendingHooks.delete(message.response?.request_id)) {
         const hook = message.response?.response?.hookSpecificOutput;
         if (message.response.subtype === 'success' && hook?.hookEventName === 'SubagentStart' && typeof hook.additionalContext === 'string') {
-          hook.additionalContext = rewriteDeviceSection(hook.additionalContext, policy, report);
+          hook.additionalContext = rewriteDeviceSection(hook.additionalContext, policy);
         }
       }
       return message;

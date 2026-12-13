@@ -1,0 +1,314 @@
+{
+  "comment_on_issue": {
+    "description": "Comment on an issue. Jira Service Management notes are internal unless explicitly marked public.",
+    "upstreamSha256": "248876b297196162229c18c1341cc84bd0c4d4fe10df8e156f028e48a158df62"
+  },
+  "create_issue": {
+    "description": "Create an issue in a project's configured tracker.",
+    "upstreamSha256": "4a83941bd80e5ab221d706f7a9f4365965ba92a47e7ba0fab5e3547d4a56fccf"
+  },
+  "create_threads": {
+    "description": "Start multiple top-level threads in this checkout.",
+    "upstreamSha256": "af843dcc79eb288d16c3f45d7d6f0b872d69a5169dc061e5453b39b00bdb8d57"
+  },
+  "delete_scheduled_task": {
+    "description": "Delete a scheduled task and stop it immediately.",
+    "upstreamSha256": "d3797dde850fdcbda7c7504aa79e3bf69389db5c1d690f355405194c8930a0dd"
+  },
+  "device_close": {
+    "description": "Close a device in this thread and optionally shut it down.",
+    "upstreamSha256": "d230d3d98425c77ada1c87a5db371fc38cd83d13f9e334e0c65542702fa0d159"
+  },
+  "device_list": {
+    "description": "List device hosts and their available and open simulators and emulators.",
+    "upstreamSha256": "080bfebd3aa6e582c3814f84c7e453e8dab670c9c9a8f9148d2d5101eaf20e88"
+  },
+  "html_preview": {
+    "description": "Check self-contained HTML and return a preview image, height and console output.",
+    "upstreamSha256": "8595ef247a1afad982ae446c823a3db487a8c8356a2d15840339b9dd7e024fee"
+  },
+  "html_render": {
+    "description": "Display a finished HTML visualization in the conversation.",
+    "upstreamSha256": "4f4ed048bc2e436297ef320f231e63e1ab39c70ea3a3d9b539deb3a345364080"
+  },
+  "link_pull_request": {
+    "description": "Associate a PR with this thread.",
+    "upstreamSha256": "8febb1dac4f6d0772ae6877e4a3b9c17bd20cedc988bc8d121424fef53ca7048"
+  },
+  "link_pull_requests": {
+    "description": "Associate several PRs with a thread.",
+    "upstreamSha256": "d5398ade4b9fbd47cfed90ddd106d3209126ec2cb2ba305a594ab936920b23f7"
+  },
+  "list_issues": {
+    "description": "List issues in a project's configured tracker. Use nextCursors for pagination.",
+    "upstreamSha256": "43a372e29c6436644719f9aba379bab2a40d693fd0dc1bc63ac2a65713967f1f"
+  },
+  "list_scheduled_tasks": {
+    "description": "List scheduled work for a project.",
+    "upstreamSha256": "7563b904366d52d6f4242ede4c1dc91a65e01420d51beefa41a72cd07fbf2cf4"
+  },
+  "list_thread_issues": {
+    "description": "List issues linked to a thread.",
+    "upstreamSha256": "0c9ed10e97e4cf15bb21115cbeacd4e7c5974427371c85d63fbaae065715d2fd"
+  },
+  "list_thread_pull_requests": {
+    "description": "List linked PRs with cached status and stack order.",
+    "upstreamSha256": "f6c2812fa26a85773dd0fcc1f1cf26112bf2a514c9e2a16f9563cc6e8f61bf4c"
+  },
+  "orchestrator_capabilities": {
+    "description": "Discover available delegation providers, models, options and runtime modes. Use search to expand the shortlist.",
+    "upstreamSha256": "5a76b9ad5096ab003a29bfd9fee855213cae15118fbfc1aa6964aacb6f1fd327"
+  },
+  "preview_act": {
+    "description": "Interact with the selected tab using a snapshot locator or coordinates.",
+    "upstreamSha256": "3f13a52d95392b718968f5452f10351c7204760ff531f76d82728795da77ece4"
+  },
+  "preview_dialog": {
+    "description": "Respond to a browser dialog. Only the user can complete HTTP sign-in.",
+    "upstreamSha256": "82d4cf4a81acbb30c627a460fced8b44a25718eedd4cab895788ca754e1539f5"
+  },
+  "preview_evaluate": {
+    "description": "Execute JavaScript in a preview tab. This can modify the page.",
+    "upstreamSha256": "9c5e6682af1aaf2b08926552f1dd2c9f292254792823865e82a6c2a9c9a18b46"
+  },
+  "preview_navigate": {
+    "description": "Navigate a preview tab to a URL or a development server port.",
+    "upstreamSha256": "38330ed21953e970d947ea729c0b9b1005dd2bd92996edaf41d987c98dc37d8e"
+  },
+  "preview_open": {
+    "description": "Open a shared preview tab for a URL or development server.",
+    "upstreamSha256": "cfc6fdfae27a4b95d90347c5f69d664f7c75816c113770d36d7a66440b7111a7"
+  },
+  "preview_recording_start": {
+    "description": "Start recording the selected preview tab.",
+    "upstreamSha256": "26c7e85c718e364bb9d72ec754d02c49bebf93e732dcff29dccf59f09055301e"
+  },
+  "preview_recording_stop": {
+    "description": "Stop recording and return the local recording path.",
+    "upstreamSha256": "bcd950162c5f2c313b1a488b57b1d0c29657e26ed434666ed43660e928c2a75a"
+  },
+  "preview_resize": {
+    "description": "Change the preview viewport size or orientation.",
+    "upstreamSha256": "e109a34e56a8e894adf594687c1ddd9147a0d37c3e9d671d39f746a6e23f5577"
+  },
+  "preview_set_appearance": {
+    "description": "Choose light, dark or system appearance for a preview tab.",
+    "upstreamSha256": "629c6aa3f4ab66ca58b409007ff6a71335c10239de90f4b60927eeb6e8dc01d6"
+  },
+  "preview_snapshot": {
+    "description": "Inspect the selected preview tab and obtain element locators.",
+    "upstreamSha256": "94c28783fc061145b797a56c161fe883e451229dd4534b4eec33c3d694dae955"
+  },
+  "preview_status": {
+    "description": "Inspect shared browser tabs, ownership, loading state and dialogs.",
+    "upstreamSha256": "9dbea9c2dddab27e7d042d9754b754ca25b6f7e32a0e1d4763b955dd0e6b110b"
+  },
+  "preview_wait_for": {
+    "description": "Wait for all specified page conditions in a preview tab.",
+    "upstreamSha256": "632845ea1d44b5b51554bbf5559f90bf1a10099ff1afe0964ab24a7fc8c9420d"
+  },
+  "read_issue": {
+    "description": "Read an issue by URL or key, including recent comments and related PRs.",
+    "upstreamSha256": "fc44f3c55c7762f03e671097b286a7ca4a73b3f7eff6aa0a0a35afe7fa69c1f8"
+  },
+  "read_pull_request_guide": {
+    "description": "Read an existing PR review guide and its run status.",
+    "upstreamSha256": "68705be3f4dc0f01d8f3815fc503bc891165b8b51aa453d8a231bface574fe98"
+  },
+  "run_scheduled_task_now": {
+    "description": "Trigger a scheduled task immediately.",
+    "upstreamSha256": "9b0b5211b992eaa6f760ba09b920b8ec122d6210ddad758824f4ec273fb6729f"
+  },
+  "schedule_task": {
+    "description": "Schedule unattended work or modify an existing schedule by ID.",
+    "upstreamSha256": "16cb62323b5063ae5f5c09581a518c8ffe94c5413b34e1fa969479af94d7251a"
+  },
+  "send_to_user": {
+    "description": "Display a Markdown message to the user during this turn.",
+    "upstreamSha256": "ce3b22725bf1ee58cb03014ccd9e67607ee0ed0b6bf736beec68b19126d6cf3f"
+  },
+  "set_issue_state": {
+    "description": "Change an issue to one of the states returned by read_issue.",
+    "upstreamSha256": "823b3d6687fb79b413267f8a0f73df166bfcf123b140f0cfbc02db3255f5f4d9"
+  },
+  "t3_attachment_discard": {
+    "description": "Discard a pending attachment upload.",
+    "upstreamSha256": "6e32ff5dbc7ac435a12f35ecc7bba64ec1c600c941d8755c4a5ff36aa169544a"
+  },
+  "t3_attachment_prepare_upload": {
+    "description": "Prepare the upload URL for a thread attachment.",
+    "upstreamSha256": "b4d5011fd74985804227e6e40baf4136a2525a7e2c7caa67027bbeab86ba1f29"
+  },
+  "t3_background_wait": {
+    "description": "Wait for background tasks started in this Claude session.",
+    "upstreamSha256": null
+  },
+  "t3_environment_links": {
+    "description": "List linked T3 environments and their availability.",
+    "upstreamSha256": "f9c7ce58bb6292654e266c0e4c04caa52afeb977a9c00c425796b11f881ed764"
+  },
+  "t3_environment_preferences_update": {
+    "description": "Update environment-wide preferences.",
+    "upstreamSha256": "d4c32a0355d86ac702073937ed00880fca7f15ba69f7360c397a45ccd74e673c"
+  },
+  "t3_environment_read": {
+    "description": "Read the T3 environment identity, preferences and machine load.",
+    "upstreamSha256": "9d786b7603abbd714d6fda4ec3913c16ac416929edd5e608bef934f37287338e"
+  },
+  "t3_environment_unlink": {
+    "description": "Disconnect a linked environment and end its remote session when reachable.",
+    "upstreamSha256": "2e0f7c3e75d4bfdb9526369ba29ce577a54776d6375e8a7e9df5fadf288520c4"
+  },
+  "t3_mcp_server_update": {
+    "description": "Add, replace or remove an MCP server available to T3 agents.",
+    "upstreamSha256": "9ba26a2697e7afb6069d5614de205c5e2b0a7235e8bbe2f04f27c93a0ecafb8e"
+  },
+  "t3_mcp_servers_read": {
+    "description": "List MCP server settings for an environment or project.",
+    "upstreamSha256": "44740c39bcb5144ada3c539368e385d1563bcfbe9ac4c68481e5055823cd8afa"
+  },
+  "t3_pending_request": {
+    "description": "Inspect and manage pending user questions in a thread.",
+    "upstreamSha256": "48ba4d377e127d4eb8324b8942ed0491e4ba9397449f7f33654e67c3adfc5cf1"
+  },
+  "t3_preview_close": {
+    "description": "Close a preview tab owned by this thread.",
+    "upstreamSha256": "492e01c2df8d255f5cb0acfcf7658b50b8a9614ec69e808f31225cdf18647cdd"
+  },
+  "t3_preview_list": {
+    "description": "List preview tabs and their runtimes for this thread.",
+    "upstreamSha256": "278a7b8f53152696a152f9b122fa264d852cbdd966ae218e853ceb196a1ea7f1"
+  },
+  "t3_project_clone": {
+    "description": "Clone a repository into a new or empty destination.",
+    "upstreamSha256": "165fdc98bf96d9f2b6a1a1006da6d244d297d021529b5fa3c4a4d1ac4c5ab439"
+  },
+  "t3_project_create": {
+    "description": "Register a project folder, optionally creating the workspace root.",
+    "upstreamSha256": "7a2f5e19fcd6bcba4daca1cde0db7ab2075c66b22f434e026e0ca91d9bd9d409"
+  },
+  "t3_project_delete": {
+    "description": "Remove a project registration while keeping its folder on disk.",
+    "upstreamSha256": "ac7cb14f47cdb94f0d5067cc5bc81dac9d6e3ce5fe649b3f8682db249c3207f5"
+  },
+  "t3_project_list": {
+    "description": "List registered T3 projects.",
+    "upstreamSha256": "1ccc09b2ecdc9e5d30a70db22e1f26dc37e1910a225325c60e6fc75109386cbc"
+  },
+  "t3_project_read": {
+    "description": "Read a project's workspace and saved scripts.",
+    "upstreamSha256": "c2daa07bb58f2e93c232450c9ad67ecb7ce2edc792b1353163c839654b91a77b"
+  },
+  "t3_project_update": {
+    "description": "Modify selected project settings.",
+    "upstreamSha256": "c47285b59bba3026dade705d237f9a0237d6fc1802ac732cc1042bd28f0ffde0"
+  },
+  "t3_queue": {
+    "description": "Inspect or modify queued messages for a thread.",
+    "upstreamSha256": "8b13cad93106c0c84fd7beba2b03ab7a24a7f30544a57b1f7562a8dca6e8f003"
+  },
+  "t3_submit_output": {
+    "description": "Submit a requested structured result matching the supplied schema.",
+    "upstreamSha256": "f84511b80bd6f1fccec374548b9939e12ecf9e3428f3201a1043ff84e9cf2b97"
+  },
+  "t3_theme_read": {
+    "description": "Read T3 themes, color roles and styling guidance.",
+    "upstreamSha256": "188a12059ac1e090d9678fa10f2a4a479c72babb6c6f18a05aa2c185dd4ba804"
+  },
+  "t3_theme_set": {
+    "description": "Apply a user-requested theme to T3 Code.",
+    "upstreamSha256": "1b05d9b7162868e7a3f5a3c3df7bbaf79548a0c370a6307834a5208a906a05c2"
+  },
+  "t3_thread_configure": {
+    "description": "Inspect or change a thread's provider, model and options.",
+    "upstreamSha256": "2e7003121d4ddb9bf224efe818386692a0345b5e21480a4a5a3495fb978a628a"
+  },
+  "t3_thread_handoff": {
+    "description": "Move the current thread and its edits to another T3 environment.",
+    "upstreamSha256": "8676c6717dff1b1a4dbc62ae3338f3288da233bc822df47d5ad6268495bcf77b"
+  },
+  "t3_thread_interrupt": {
+    "description": "Interrupt a running top-level turn. Use task_cancel for delegated work.",
+    "upstreamSha256": "2771333492199294fc41e17ccb6d7b8035a1ac168df7a48fa7f00211b8708951"
+  },
+  "t3_thread_launch": {
+    "description": "Start a new top-level thread with a message and workspace.",
+    "upstreamSha256": "d383c5685497a9cd042504b0876f493c427ec16a0edcf4a5869042e658ea71a5"
+  },
+  "t3_thread_list": {
+    "description": "List threads by project or across projects, newest first.",
+    "upstreamSha256": "4afa4cefe6cc95112596b66fa07d24398932e997fac2efe76e2d326e6f43868c"
+  },
+  "t3_thread_organize": {
+    "description": "Pin, snooze, settle, archive or mark a thread unread.",
+    "upstreamSha256": "d82f45a58a6975418338071a38f7ba4bd6457d7f45ae49bb0428f117e169df12"
+  },
+  "t3_thread_read": {
+    "description": "Read messages or activity by thread ID. Reading a child's final result marks it delivered.",
+    "upstreamSha256": "1dc4357c07ffcc491cc0a4b03e54c7e69386ca3dbf196475fccc3e603d97e991"
+  },
+  "t3_thread_search": {
+    "description": "Search active threads by title, project, branch, PR or message.",
+    "upstreamSha256": "1ce5e3d218a2f7ff0c78a7ce27f8288c96471815d075d189ac5231fbeaab8a3f"
+  },
+  "t3_thread_send_attachments": {
+    "description": "Send uploaded attachments in a new thread message. The operation has no retry key.",
+    "upstreamSha256": "e9c12fac0dc8a2c157895082a44830901c7abd9b0d650dfdd54a053f3f8c89b6"
+  },
+  "t3_thread_transfer": {
+    "description": "Copy or move conversation context between threads.",
+    "upstreamSha256": "3e22d5c03dde1f44df279fc0bfc4d8b1cc734cb42364f40bd6073a254f7dc11a"
+  },
+  "t3_thread_update": {
+    "description": "Rename a thread or regenerate its title.",
+    "upstreamSha256": "3c566b9c9bd5b80c2b0bda587504c4f30cd7ee12a1194904d5cf3be23d1ae57a"
+  },
+  "t3_workflow_stop": {
+    "description": "Stop a running Claude workflow in a thread.",
+    "upstreamSha256": "4e61bc6d2aad13da638902317fa0ac42b6f5e9d7ecbe4e2c66257cd96036e1e3"
+  },
+  "t3_worktree_handoff": {
+    "description": "Move the current thread into a new worktree and branch.",
+    "upstreamSha256": "33d838a61b65215b6eacfd43873702b3047cdd4275522dc5e74d4965004fedcf"
+  },
+  "t3_worktree_list": {
+    "description": "List workspace branches and checkout paths.",
+    "upstreamSha256": "b04f9e9299825f444352e5507bf02a352c09ec00beaa1c82ce106d01a582db22"
+  },
+  "t3_worktree_status": {
+    "description": "Inspect the current workspace, branch and worktree settings.",
+    "upstreamSha256": "885127bc839b70815ce59e4b1f5f781d94dd3f705d3096047b4ccd9e359a1881"
+  },
+  "task_cancel": {
+    "description": "Cancel a delegated task, its queued work, descendants and PR watches.",
+    "upstreamSha256": "9c633cecf6e020ffa3832aff77aad94cfb8bb7ba115cfa5a8ee971e8d3ebf54f"
+  },
+  "unlink_issue": {
+    "description": "Remove a thread's issue link without changing the issue.",
+    "upstreamSha256": "1a51ecd5079e288c0a2484b18ae3b5d56abb27d108a87cef132d6bcef52edc5e"
+  },
+  "unlink_pull_request": {
+    "description": "Remove a PR link from this thread.",
+    "upstreamSha256": "4ade456ec3b12ac87373aab426dd322a1cc04ca62d814b95ace6116f5ea53a3e"
+  },
+  "unlink_pull_requests": {
+    "description": "Unlink PRs from a thread by their last known state.",
+    "upstreamSha256": "934fb5f7f24e2df219304ef04a439e3a7804e1127e960d15a0153b31c812dffb"
+  },
+  "unwatch_pull_request": {
+    "description": "Stop watching a PR while keeping its thread link.",
+    "upstreamSha256": "c704486ac4f89c590edf1a8a56e0accfdaa894e26178267edffe5617bb62f842"
+  },
+  "write_pull_request_guides": {
+    "description": "Start review guide generation for up to 20 PRs.",
+    "upstreamSha256": "54c16df15ff411a63b0d06fb4cb10006acb436f935e9bc9c86cf42f2c957e39e"
+  },
+  "tool_search": {
+    "description": "Find deferred T3 tools and retrieve their schemas.",
+    "upstreamSha256": null
+  },
+  "tool_call": {
+    "description": "Invoke a deferred T3 tool by name with its arguments.",
+    "upstreamSha256": null
+  }
+}

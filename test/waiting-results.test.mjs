@@ -97,22 +97,31 @@ for (const transport of ['json', 'sse', 'get']) {
   });
 }
 
-for (const config of [{ overrides: { reviewWorkflow: false } }, { version: '0.1.4' }, { version: '0.1.3-nightly.20261025.3655' }]) {
-  test(`disabled or unsupported waiting-result policy preserves bytes: ${JSON.stringify(config)}`, async t => {
+for (const config of [{ overrides: { reviewWorkflow: false } }, { version: '0.1.3-nightly.20261025.3655' }]) {
+  test(`disabled or legacy waiting-result policy preserves bytes: ${JSON.stringify(config)}`, async t => {
     const { raw, original } = await setup(t, config);
     assert.equal(raw, original);
   });
 }
 
-test('unrelated tools, error results, unknown hints and unrecognized result shapes remain opaque', async t => {
+test('unrelated tools, errors and unrecognized result shapes remain opaque', async t => {
   for (const options of [
     { tool: 'other_tool' },
     { result: { isError: true, content: [{ type: 'text', text: JSON.stringify(task) }], structuredContent: task } },
-    { result: { content: [{ type: 'text', text: 'not JSON: ' + originalNext }], structuredContent: { ...task, next: 'unknown private hint' } } },
     { result: { content: [{ type: 'text', text: JSON.stringify({ next: originalNext }) }], structuredContent: { next: originalNext } } },
   ]) {
     const { raw, original } = await setup(t, options);
     assert.equal(raw, original);
+  }
+});
+
+test('unreviewed hints are replaced on identified replies even on an unsupported version', async t => {
+  const content = [{ type: 'text', text: 'not JSON: ' + originalNext }];
+  for (const next of [originalNext, 'unknown private hint']) {
+    const { decoded } = await setup(t, { version: '0.1.4', result: { content, structuredContent: { ...task, next } } });
+    const expected = next === originalNext ? WORKFLOW_WAITING_NEXT
+      : 'Use the reported status and timeout facts. Follow the applicable waiting and recovery instructions.';
+    assert.deepEqual(decoded.result, { content, structuredContent: { ...task, next: expected } });
   }
 });
 

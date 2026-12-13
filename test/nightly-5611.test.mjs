@@ -90,7 +90,7 @@ test('sudo instructions are removed without replacement independently of other o
   }
 });
 
-test('unknown, untrusted, user and unsupported sudo guidance is preserved', () => {
+test('unknown sudo guidance is omitted while user and untrusted text stays unchanged', () => {
   for (const ending of ['\n', '\r\n']) {
     const original = fixture.sections[1].replaceAll('\n', ending);
     for (const versionToTest of [version, '0.1.4']) {
@@ -104,8 +104,9 @@ test('unknown, untrusted, user and unsupported sudo guidance is preserved', () =
       } } };
       const before = structuredClone(message);
       policy.rewriteDeveloperContext(message);
+      before.params.additionalContext.t3_code_orchestration_08.value = '';
       assert.deepEqual(message, before);
-      if (versionToTest === version) assert.ok(events.includes('unrecognized_sudo_authentication_guidance'));
+      assert.ok(events.includes('upstream_guidance_changed'));
       assert.ok(!events.join(' ').includes('private changed rule'));
       const tag = `<t3_code_orchestration_08>${original}</t3_code_orchestration_08>`;
       const injection = { method: 'thread/inject_items', params: { items: [
@@ -135,19 +136,18 @@ test('sudo matcher handles moved sections and CRLF without changing neighboring 
   }
 });
 
-test('appended sudo instructions are preserved and reported instead of partly rewritten', () => {
+test('appended sudo instructions are replaced and reported', () => {
   const events = [];
   const policy = createPolicy(version, event => events.push(event), { environmentRouting: false });
   const message = { method: 'turn/start', params: { additionalContext: {
     t3_code_orchestration_02: { kind: 'application', value: sudoLine + ' A changed policy.' },
   } } };
-  const before = structuredClone(message);
   policy.rewriteDeveloperContext(message);
-  assert.deepEqual(message, before);
+  assert.doesNotMatch(JSON.stringify(message), /changed policy|sudo password/);
   assert.ok(events.includes('unrecognized_sudo_authentication_guidance'));
 });
 
-test('mixed known and changed sudo lines preserve unknown text and original delimiters', () => {
+test('mixed known and changed sudo lines use only the local template', () => {
   for (const ending of ['\n', '\r\n']) {
     const events = [];
     const policy = createPolicy(version, event => events.push(event), { environmentRouting: false });
@@ -158,10 +158,8 @@ test('mixed known and changed sudo lines preserve unknown text and original deli
     } } };
     policy.rewriteDeveloperContext(message);
     const output = message.params.additionalContext.t3_code_orchestration_02.value.split(ending);
-    assert.equal(output[0], remainingCredentialLine);
-    assert.equal(output[1], changed);
-    assert.equal(output[2], 'An unrelated rule.');
-    assert.equal(output[3], output[0]);
+    assert.ok(output.includes(remainingCredentialLine));
+    assert.doesNotMatch(output.join(ending), /Additional new policy|An unrelated rule|sudo password/);
     assert.ok(events.includes('unrecognized_sudo_authentication_guidance'));
     assert.ok(!events.join(' ').includes('Additional new policy.'));
     assert.deepEqual(policy.rewriteDeveloperContext(structuredClone(message)), message);
@@ -180,7 +178,7 @@ test('diagnostic exposes sudo authentication as the tenth instruction check', ()
     const policy = createPolicy(version, () => {}, { sudoAuthentication: enabled });
     const result = proxyCheckResult(policy.diagnostics(), { tools: [] });
     assert.equal(result.structuredContent.overrides.sudoAuthentication, enabled);
-    assert.ok(result.structuredContent.expected.sudoAuthentication.includes(enabled ? 'No replacement' : 'preserves T3'));
+    assert.ok(result.structuredContent.expected.sudoAuthentication.includes(enabled ? 'No replacement' : 'approved standard T3'));
     assert.match(result.content[0].text, /Compatibility checks \(10\)/);
     assert.ok(result.content[0].text.includes('Sudo authentication'));
     assert.ok(result.content[0].text.includes('Do not run sudo'));

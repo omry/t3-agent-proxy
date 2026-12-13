@@ -68,13 +68,14 @@ version probes, pass through. It does not change the negotiated protocol.
 T3 supplies its version in the ACP initialize request. The shared version
 rules select guidance rewrites. Antigravity reports assumed compatibility,
 even when that T3 version has Codex fixture coverage. Unsupported versions
-retain their original guidance.
+still use the local policy.
 
 ACP does not provide a developer-message field. T3 sends its instruction
 block before `<user_request>` inside a text block. The adapter rewrites the
 recognized leading envelope in successful T3 sessions. It preserves the user
-request, attachments, app context, and unrelated protocol traffic. Unknown
-boundaries and changed instruction text remain visible for diagnosis. It also
+request, attachments, app context, and unrelated protocol traffic. It rebuilds
+the identified instructions from local templates for the selected mode.
+An ambiguous envelope or mode is preserved and reported as unknown. It also
 rewrites the session PR-linking append and T3's separate final runtime block.
 
 Antigravity 1.5.24 does not advertise HTTP MCP. T3 therefore launches its stdio

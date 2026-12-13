@@ -60,7 +60,7 @@ test('stable releases require explicit support while nightlies use ranges', () =
   assert.deepEqual(events, ['t3_fixset_current', 'guidance_rewritten']);
 });
 
-test('unlisted stable releases preserve developer guidance and tool descriptions', () => {
+test('unlisted stable releases still apply local policy to instructions and tools', () => {
   for (const version of ['0.0.1', '0.1.4', '8.0.0', '0.1.4+build.7']) {
     const events = [];
     const policy = createPolicy(version, event => events.push(event));
@@ -73,12 +73,14 @@ test('unlisted stable releases preserve developer guidance and tool descriptions
     } } };
     const tools = { result: { tools: ['delegate_task', 't3_thread_send', 'watch_pull_request'].map(name =>
       ({ name, description: source[name] })) } };
-    const beforeMessage = structuredClone(message);
-    const beforeTools = structuredClone(tools);
+    const current = createPolicy('0.1.3');
+    const expectedMessage = current.rewriteDeveloperContext(structuredClone(message));
+    const expectedTools = current.rewriteToolsList(structuredClone(tools));
     policy.rewriteDeveloperContext(message);
     policy.rewriteToolsList(tools);
-    assert.deepEqual(message, beforeMessage);
-    assert.deepEqual(tools, beforeTools);
+    assert.deepEqual(message, expectedMessage);
+    assert.deepEqual(tools, expectedTools);
+    assert.ok(tools.result.tools[2].description.includes('workflow'));
     assert.equal(policy.diagnostics().fixSet, null);
     assert.ok(events.includes('unsupported_t3_version'));
   }
@@ -147,16 +149,16 @@ for (const fixture of fixtures) {
   }
 }
 
-test('missing versions and version/input mismatches preserve content and warn without private data', () => {
+test('missing versions and version/input mismatches use pinned guidance and warn without private data', () => {
   for (const version of [undefined, 'not-a-version', '0.1.3']) {
     const events = [];
     const policy = createPolicy(version, event => events.push(event));
     const message = { method: 'turn/start', params: { additionalContext: {
       t3_code_orchestration_01: { kind: 'application', value: fixtures[0].context + '\nprivate-marker' },
     } } };
-    const before = structuredClone(message);
     policy.rewriteDeveloperContext(message);
-    assert.deepEqual(message, before);
+    assert.ok(message.params.additionalContext.t3_code_orchestration_01.value.includes(REVIEW_GUIDANCE));
+    assert.doesNotMatch(JSON.stringify(message), /private-marker/);
     assert.ok(events.includes('unrecognized_review_guidance'));
     assert.ok(!events.join(' ').includes('private-marker'));
     if (!version || version === 'not-a-version') assert.ok(events.includes('unsupported_t3_version'));

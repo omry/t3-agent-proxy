@@ -47,30 +47,29 @@ for (const reviewWorkflow of [false, true]) {
   });
 }
 
-test('unrecognized delegate-wait wording is preserved and reported without disclosing its text', () => {
+test('unrecognized delegate-wait wording is replaced and reported without disclosing its text', () => {
   const events = [];
   const policy = createPolicy('0.1.10-nightly.20261112.4580', event => events.push(event));
   const message = { method: 'turn/start', params: { additionalContext: {
     t3_code_orchestration_01: { kind: 'application', value: 'Follow a running delegate: private changed wait policy.' },
   } } };
   const tools = { result: { tools: [{ name: 'task_status', description: 'private changed status policy' }] } };
-  const before = structuredClone({ message, tools });
   policy.rewriteDeveloperContext(message); policy.rewriteToolsList(tools);
-  assert.deepEqual({ message, tools }, before);
+  assert.ok(message.params.additionalContext.t3_code_orchestration_01.value.includes(DELEGATE_WAITING_GUIDANCE));
+  assert.ok(tools.result.tools[0].description.includes(DELEGATE_WAITING_GUIDANCE));
+  assert.doesNotMatch(JSON.stringify({ message, tools }), /private/);
   assert.equal(events.filter(event => event === 'unrecognized_review_guidance').length, 2);
   assert.ok(!events.join(' ').includes('private'));
 });
 
-test('unrecognized t3_thread_wait wording is preserved and reported once', () => {
+test('unrecognized t3_thread_wait wording is replaced and reported once', () => {
   const events = [];
   const policy = createPolicy('0.1.10-nightly.20261112.4580', event => events.push(event));
   const description = 'Wait for a thread. On timeout, always end this turn.';
   const tools = { result: { tools: [{ name: 't3_thread_wait', description }] } };
-  const before = structuredClone(tools);
-
   policy.rewriteToolsList(tools);
-
-  assert.deepEqual(tools, before);
+  assert.match(tools.result.tools[0].description, /preserve task identity/);
+  assert.doesNotMatch(tools.result.tools[0].description, /always end/);
   assert.equal(events.filter(event => event === 'unrecognized_review_guidance').length, 1);
   assert.ok(!events.join(' ').includes(description));
 });
@@ -78,7 +77,7 @@ test('unrecognized t3_thread_wait wording is preserved and reported once', () =>
 test('known and already-rewritten t3_thread_wait wording does not warn', () => {
   const events = [];
   const policy = createPolicy('0.1.10-nightly.20261112.4580', event => events.push(event));
-  const tools = { result: { tools: [{ name: 't3_thread_wait', description: THREAD_WAIT_END_TURN }] } };
+  const tools = { result: { tools: [{ name: 't3_thread_wait', description: "Wait for a thread's run. No `runId`: latest. Idle: at once. " + THREAD_WAIT_END_TURN }] } };
 
   policy.rewriteToolsList(tools);
   assert.match(tools.result.tools[0].description, /preserve task identity and follow the workflow's wait, deadline and recovery rules/);
@@ -89,7 +88,7 @@ test('known and already-rewritten t3_thread_wait wording does not warn', () => {
   assert.equal(events.filter(event => event === 'unrecognized_review_guidance').length, 0);
 });
 
-test('disabled and unsupported policies do not report unknown t3_thread_wait wording', () => {
+test('disabled and unsupported policies pin t3_thread_wait wording and report drift', () => {
   const description = 'Wait for a thread. On timeout, always end this turn.';
   for (const [version, overrides, initialEvent] of [
     ['0.1.10-nightly.20261112.4580', { reviewWorkflow: false }, 't3_fixset_current'],
@@ -100,11 +99,11 @@ test('disabled and unsupported policies do not report unknown t3_thread_wait wor
     assert.ok(events.includes(initialEvent));
     events.length = 0;
     const tools = { result: { tools: [{ name: 't3_thread_wait', description }] } };
-    const before = structuredClone(tools);
-
     policy.rewriteToolsList(tools);
-
-    assert.deepEqual(tools, before);
-    assert.equal(events.filter(event => event === 'unrecognized_review_guidance').length, 0);
+    const output = tools.result.tools[0].description;
+    assert.equal(output.includes(THREAD_WAIT_END_TURN), overrides?.reviewWorkflow === false);
+    assert.doesNotMatch(output, /always end/);
+    assert.ok(events.includes('upstream_guidance_changed'));
+    assert.equal(events.includes('unrecognized_review_guidance'), !overrides);
   }
 });

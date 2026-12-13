@@ -87,6 +87,41 @@ compatibility checks: four use `reviewWorkflow`; the other six use `prWaiting`,
 `browserRouting`, `environmentRouting`, `prToolRouting`, `deviceRouting`, and
 `sudoAuthentication` each.
 
+## Instruction review
+
+The proxy owns the wording it supplies for identifiable T3 instructions and
+tool descriptions. T3 sends blocks of prose. It does not assign stable IDs
+to individual rules. The proxy compares whole blocks with local templates.
+A complete match can select a reviewed historical variant. An unfamiliar
+block in a known position gets the current local template for that position.
+The proxy withholds unfamiliar extra T3 application blocks. It retains
+recognized runtime identity fields and workspace rows as data.
+
+The approval record lives in source control. To review a change, compare the
+upstream block with the template in [instructions.mjs](../src/instructions.mjs).
+Keep the existing wording until the change is approved. To adopt it, edit
+the local template, add a fixture and test the affected settings. Neither a
+version upgrade nor running `proxy-check` updates the templates.
+
+For tools without a detailed template, [tool-descriptions.json](../src/tool-descriptions.json)
+contains short local descriptions. The proxy keeps the tool name, input and
+output schemas, annotations and other metadata. New tools remain callable
+with no top-level description until a reviewer adds a local entry. This
+applies to discovery and deferred search. Descriptions inside schemas remain
+part of the schema. The existing waiting-tool exception below applies only to
+reviewed `next` literals.
+
+A short description can have an upstream SHA-256 fingerprint. Compute it over
+the UTF-8 description alone, with CRLF converted to LF. A null fingerprint
+means no comparison is available. The digest is for change detection only.
+Even on a match, the agent receives the local description.
+
+The policy applies to identifiable protocol fields. It does not scan user
+input, attachments, arbitrary tool output or conversation history. If a
+provider combines user and T3 text and the boundary is unclear, the adapter
+leaves that text intact and reports an unknown comparison when it can detect
+the ambiguity. See [Claude](claude.md) and [Antigravity](antigravity.md).
+
 ### Issue linking
 
 The top-level boolean `requireIssueLinking` defaults to `true`. Set it to
@@ -96,7 +131,7 @@ and the `link_issue` tool description. The tool remains available for explicit
 requests. This setting leaves issue creation, existing links, PR linking,
 PR waits and PR tool selection unchanged.
 
-The proxy preserves unfamiliar wording. After changing the setting, check
+After changing the setting, check
 the runtime instructions and the tool description in a fresh session if
 the client still has an earlier tool list.
 
@@ -168,17 +203,10 @@ directive. This nightly remains assumed compatible. See the
 New prerelease versions within a matching range receive that fix without an untested-version
 warning. The diagnostic describes them as assumed compatible. Exact-version
 test coverage is recorded separately in its raw data.
-Every rewrite checks its expected input; changed review wording is preserved
-with `unrecognized_review_guidance`; changed PR-wait
-wording is preserved with `unrecognized_pr_wait_guidance`; changed browser
-wording is preserved with `unrecognized_browser_routing_guidance`. Missing,
-invalid, or unmatched versions, and stable releases without an explicit entry,
-produce `unsupported_t3_version` and pass the
-guidance through unchanged. These warnings do not stop Codex startup. No
-version or private input is interpolated into the diagnostics.
+Missing, invalid, unmatched or unsupported versions produce
+`unsupported_t3_version`. The proxy still applies its current local policy.
+This does not establish compatibility. Warnings do not stop Codex startup.
 
-Newer `delegate_task` and `t3_thread_send` descriptions contain no review rule
-and are preserved.
 The review fix lets the workflow choose available review tools, review context,
 reviewer continuity, and the fixer, including for small findings. T3-specific
 review calls apply only when the workflow uses T3 delegates. Without a workflow
@@ -191,15 +219,17 @@ own deadline and recovery. A wait timeout does not cancel the child or prove
 completion: keep its task identity and follow the workflow's recovery rules.
 Without a workflow-owned wait, follow T3's `next` and completion notifications.
 The switch also replaces the known `t3_thread_wait` timeout instruction and
-normalizes the two observed `next` waiting hints in identified `delegate_task`,
+normalizes `next` waiting hints in identified `delegate_task`,
 `task_status`, and `t3_thread_wait` results. JSON-text and structured replies
 receive the same hint. Task IDs, status, timeout facts, summaries, cancellation
 instructions, input schemas and unrelated data stay unchanged. Matching direct
 `next` output-schema literals are updated to agree with the normalized reply.
-Unknown hints, unrecognized result shapes, errors and unrelated tools remain
-unchanged. Disabled overrides and unsupported versions preserve the original
-reply. This changes delivered waiting guidance; it does not add a timer or a
-scheduler to T3.
+For an unfamiliar hint in an identified reply, the proxy supplies its local
+waiting guidance and flags the change. It preserves unfamiliar schema
+literals, unrecognized result shapes, errors and unrelated tools. The legacy
+fix set and disabled override keep reviewed standard hints. These changes
+do not add a timer or scheduler to T3.
+
 The PR-wait fix rewrites the known runtime PR block and watch-tool description,
 retaining linking rules and unrelated runtime information. Before choosing T3
 watching, check the selected workflow and applicable skills for an integrated
@@ -244,17 +274,12 @@ guidance; it cannot enforce model behavior or guarantee tool availability. The
 tool description captured from nightly 5245. Both require an explicit request.
 
 The known machine-routing variants include the shorter pair captured from
-nightly `0.1.10-nightly.20261116.4774`. Both complete bullets must match one known
-pair before either is rewritten. Changed or incomplete pairs remain unchanged
-and emit `unrecognized_environment_routing_guidance`. The 4774 environment
+nightly `0.1.10-nightly.20261116.4774`. If a pair changes in the machine-routing
+section, the proxy supplies local wording and reports the change. The 4774 environment
 fixture covers this section only; the release retains assumed compatibility
 through the nightly range.
 
-T3 tool results can still suggest ending the turn and awaiting a completion
-notification. With `reviewWorkflow` enabled on a version using the current
-waiting-result fix set, the proxy normalizes the two recognized waiting `next`
-hints in identified waiting replies while preserving their task facts and
-unknown hints, as described above. The workflow must use an agent path with
+The workflow must use an agent path with
 supported wait and recovery operations. The proxy does not implement those
 operations or guarantee wall-clock deadlines. The `prWaiting` switch applies
 to PR waits and does not control delegate waits.
@@ -264,7 +289,7 @@ nightlies 5245, 5305, and 5611 and their `device_open` and `device_screenshot` d
 workflow chooses device tools and recovery. Without a selection, T3 tools remain
 the default. T3 sessions stay pinned; another session must never be reused or
 closed. Device instructions may be absent when the capability is unavailable.
-Unknown device sections and tool descriptions remain unchanged and are reported.
+Unfamiliar device wording in identified blocks uses the local policy.
 This partial fixture does not establish full exact-version coverage.
 
 The `sudoAuthentication` override replaces the known combined credential/sudo
@@ -273,8 +298,7 @@ from T3's `request_secret` requirement and removes the `sudo -n` / `sudo -S`
 recipe without adding replacement administrator-authentication instructions.
 It preserves other secret handling and scheduling instructions. It does not
 impose graphical authentication, change system sudo
-settings, run sudo, or collect a password. Unknown wording remains visible with
-a content-free warning. The environment-routing fix for 5611 also preserves
+settings, run sudo, or collect a password. The environment-routing fix for 5611 also preserves
 the new `t3_thread_handoff` instruction.
 
 ## Overrides and diagnostics
@@ -283,8 +307,8 @@ The user config has an optional `overrides` object. In an unpacked checkout,
 `config.local.json` remains a development fallback. `reviewWorkflow`,
 `prWaiting`, `browserRouting`, `environmentRouting`, `prToolRouting`,
 `deviceRouting`, and `sudoAuthentication` each default to
-`true`; explicit `false`
-leaves that behavior's developer text and tool descriptions unchanged. Unknown names, null, arrays,
+`true`. An explicit `false` selects the approved standard wording for that
+behavior. It does not allow new upstream wording through. Unknown names, null, arrays,
 and non-boolean values are rejected. Legacy unrelated top-level properties
 remain ignored. The executable environment override does not override these flags.
 
@@ -324,7 +348,7 @@ timeouts intact. A rewritten regular discovery list alone does not prove that
 the model-visible direct tools were rewritten; verify those descriptions too.
 It handles the diagnostic locally, using an upstream `tools/list` request with the
 caller's route, authentication, and session to verify access. Authentication
-failures pass through. Only identified waiting-tool replies with a recognized
+failures pass through. Only identified waiting-tool replies with a string
 `next` hint receive the bounded guidance change described above. Other results
 remain opaque.
 The check returns plain-language configuration and compatibility facts,
@@ -368,7 +392,7 @@ The PR-waiting check inspects the received developer guidance and the effective
 instructions in the description fail the enabled check, even when developer
 guidance gives the workflow priority. Missing metadata or no detected conflict
 does not establish a pass; the agent must inspect its current context. A disabled
-override instead verifies that original T3 behavior is preserved.
+override verifies the approved standard wording.
 
 The delegate-waiting check inspects actual T3 instructions, the `delegate_task`,
 `task_status` and `t3_thread_wait` descriptions, output schemas, and any
@@ -381,19 +405,25 @@ does not prove compatibility; the agent must inspect the remaining context.
 Missing evidence is UNKNOWN. PASS requires explicit workflow control of
 supported bounded waits, deadlines and recovery, including retaining task
 identity after a timeout, with no remaining unconditional waiting restrictions.
-When disabled, PASS verifies original T3 guidance, not bounded-wait support.
+When disabled, PASS verifies the approved standard guidance. It does not establish bounded-wait support.
 The proxy does not implement delegate deadlines or guarantee timers, and it
-preserves result facts while normalizing recognized waiting hints. This diagnostic checks instruction
+preserves result facts while normalizing waiting hints. This diagnostic checks instruction
 consistency; it does not demonstrate agent waiting or timeout recovery.
 The diagnostic does not create delegates,
 watches, schedules, or messages. T3 has no knowledge of this diagnostic tool,
 and existing T3 watch notifications remain unchanged.
 
-`proxy-check` reports newer or changed T3 guidance as an informational drift
-notice when the installed version is outside the proxy's exact fixtures or a
-known guidance surface has changed. Drift does not by itself change a
-compatibility check from PASS to FAIL; inspect the received guidance and tool
-metadata before treating it as a problem.
+`proxy-check` reports `upstreamComparison` separately from the ten checks.
+`changed` identifies observed differences, including new tools and additional
+T3 context. `unknown` means that comparison evidence is incomplete or absent.
+`unchanged` covers only observed inputs that matched a reference. The proxy
+cannot detect all missing blocks, absent tools or changes to unrecognized
+transports. A changed observation persists for the life of the policy instance,
+which may serve several threads. A configuration reload can reset observations.
+The report uses fixed labels, including `newTool` for unreviewed tool names.
+It does not echo unreviewed descriptions. Inspect received guidance separately
+to assess compatibility. A newer nightly without exact fixture coverage still
+produces an informational notice.
 
 ## Existing conversations
 
@@ -439,9 +469,8 @@ Likewise, installation does not erase original instructions in an old history.
 
 - Supports Codex app-server over newline-delimited JSON on stdio. Non-stdio
   app-server listeners are rejected. App-server tooling subcommands pass through.
-- Rewrites `turn/start` entries only when their keys match
-  `t3_code_orchestration_<number>`, `t3_code_runtime`, `t3_code_workspace`, or `t3_code_tools` and
-  their kind is `application`.
+- Filters `turn/start` entries of kind `application` under `t3_code_`. Known
+  entries cover orchestration, runtime, workspace and tools.
   For `thread/inject_items`, only corresponding tagged developer `input_text`
   messages are filtered. User and untrusted context stay unchanged.
 - Redirects the flat dotted config used by T3 on `thread/start`, `thread/resume`,
@@ -485,13 +514,10 @@ logs. Real Codex stderr is forwarded unchanged, so Codex's own diagnostics remai
 subject to Codex's logging behavior.
 
 `guidance_rewritten` and `mcp_endpoint_redirected` report that those operations
-occurred. `unrecognized_review_guidance`, `unrecognized_pr_wait_guidance`, and
-`unrecognized_browser_routing_guidance`, `unrecognized_environment_routing_guidance`,
-`unrecognized_pr_tool_routing_guidance`, and `unrecognized_device_routing_guidance`
-mean targeted text has unknown wording: it was preserved, so the requested
-policy may not be in effect. Disabled overrides produce no guidance warnings.
+occurred. `upstream_guidance_changed` reports a difference even when an
+override is disabled. The `unrecognized_*` warnings identify affected
+overrides or ambiguous provider boundaries without logging their contents.
 `proxy_check_name_conflict` means the upstream now uses the reserved diagnostic
 name; the proxy rejects that metadata response rather than shadowing its tool.
-Inspect the version before relying on it. Unknown formats are never replaced
-with a broad removal of instructions.
+Inspect the version before relying on it.
 

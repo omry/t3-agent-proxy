@@ -27,24 +27,25 @@ export function rewriteAntigravityPrompt(value, policy, report = () => {}) {
   if (typeof value !== 'string' || !value.startsWith(OPEN)) return value;
   const end = value.indexOf(BOUNDARY, OPEN.length);
   if (end < 0 || !value.endsWith('\n</user_request>')) {
-    report('unrecognized_antigravity_prompt'); return value;
+    policy.unknown('acpEnvelope'); report('unrecognized_antigravity_prompt'); return value;
   }
   const body = value.slice(OPEN.length, end);
   if (!/^## T3 Code interaction mode: (Default|Plan)\n\n/.test(body)) {
-    report('unrecognized_antigravity_prompt'); return value;
+    policy.unknown('acpEnvelope'); report('unrecognized_antigravity_prompt'); return value;
   }
   // ACP has no developer role. Only the leading T3 envelope is application
   // context; never scan the user_request suffix or other content blocks.
-  let updated = body.replace(/(^|\n\n)(## T3 Code (?:browser|devices)\n[\s\S]*?)(?=\n\n## |$)/g,
-    (_whole, prefix, section) => prefix + policy.rewriteContext('t3_code_tools', section));
-  updated = policy.rewriteContext('t3_code_orchestration_01', updated);
+  const updated = policy.providerInstructions(body, {
+    mode: body.startsWith('## T3 Code interaction mode: Plan') ? 'Plan' : 'Default',
+    devices: body.includes('\n\n## T3 Code devices\n'),
+  });
   return OPEN + updated + value.slice(end);
 }
 
 function rewritePrAppend(value, policy, report) {
   if (typeof value !== 'string') return value;
   if (!value.startsWith('<pull_request_linking>\n') || !value.endsWith('\n</pull_request_linking>')) {
-    report('unrecognized_antigravity_system_append'); return value;
+    policy.unknown('acpAppend'); report('unrecognized_antigravity_system_append'); return value;
   }
   return policy.rewriteContext('t3_code_runtime', value);
 }

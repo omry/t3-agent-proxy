@@ -67,7 +67,7 @@ for (const prToolRouting of [false, true]) for (const prWaiting of [false, true]
     });
   }
 
-test('unknown routing text is preserved and reported; unrelated and untrusted context is untouched', () => {
+test('unknown routing text is replaced and reported; unrelated and untrusted context is untouched', () => {
   const events = [];
   const policy = createPolicy(version, event => events.push(event));
   const message = input();
@@ -75,29 +75,28 @@ test('unknown routing text is preserved and reported; unrelated and untrusted co
   message.params.additionalContext.t3_code_runtime.value = fixture.pullRequestInstructions.replace('not gh or cafe', 'not other tools');
   message.params.additionalContext.other = { kind: 'application', value: fixture.devices };
   message.params.additionalContext.t3_code_orchestration_99 = { kind: 'untrusted', value: fixture.devices };
-  const before = structuredClone(message);
   policy.rewriteDeveloperContext(message);
-  assert.equal(message.params.additionalContext.t3_code_tools.value, before.params.additionalContext.t3_code_tools.value);
+  assert.match(message.params.additionalContext.t3_code_tools.value, /workflow and device tools/);
+  assert.doesNotMatch(message.params.additionalContext.t3_code_runtime.value, /not other tools/);
   assert.equal(message.params.additionalContext.other.value, fixture.devices);
   assert.equal(message.params.additionalContext.t3_code_orchestration_99.value, fixture.devices);
   const metadata = tools();
   metadata.result.tools[0].description += ' changed';
   metadata.result.tools[1].description += ' changed';
-  const original = structuredClone(metadata);
   policy.rewriteToolsList(metadata);
-  assert.equal(metadata.result.tools[0].description, original.result.tools[0].description);
-  assert.equal(metadata.result.tools[1].description, original.result.tools[1].description);
+  assert.deepEqual(metadata, policy.rewriteToolsList(tools()));
   for (const event of ['unrecognized_device_routing_guidance', 'unrecognized_pr_tool_routing_guidance', 'unrecognized_environment_routing_guidance']) assert.ok(events.includes(event), event);
 });
 
-test('unsupported versions preserve all new routing surfaces', () => {
+test('unsupported versions apply local routing rules', () => {
   const policy = createPolicy('0.1.4');
   const message = input();
   const metadata = tools();
-  const before = structuredClone({ message, metadata });
+  const supported = createPolicy(version);
   policy.rewriteDeveloperContext(message);
   policy.rewriteToolsList(metadata);
-  assert.deepEqual({ message, metadata }, before);
+  assert.deepEqual(message, supported.rewriteDeveloperContext(input()));
+  assert.deepEqual(metadata, supported.rewriteToolsList(tools()));
 });
 
 test('routing switches default on and reject non-boolean values', () => {
@@ -106,7 +105,7 @@ test('routing switches default on and reject non-boolean values', () => {
   for (const key of ['prToolRouting', 'deviceRouting']) assert.throws(() => resolveOverrides({ [key]: 'true' }));
 });
 
-test('device routing preserves neighboring browser guidance and rejects changed device sections', () => {
+test('browser and device sections use separate pinned text even when both change', () => {
   for (const enabled of [true, false]) {
     const policy = createPolicy(version, () => {}, { deviceRouting: enabled, browserRouting: false });
     const value = '## T3 Code browser\nprivate browser instructions\n\n' + fixture.devices + '\n## Other tools\nprivate instructions';
@@ -114,8 +113,10 @@ test('device routing preserves neighboring browser guidance and rejects changed 
     message.params.additionalContext.t3_code_tools.value = value;
     policy.rewriteDeveloperContext(message);
     const output = message.params.additionalContext.t3_code_tools.value;
-    assert.ok(output.startsWith('## T3 Code browser\nprivate browser instructions\n\n'));
-    assert.ok(output.endsWith('\n## Other tools\nprivate instructions'));
+    assert.ok(output.startsWith('## T3 Code browser\n'));
+    assert.doesNotMatch(output, /private|Other tools/);
+    assert.equal(policy.diagnostics().upstreamGuidance.browser, 'changed');
+    assert.equal(policy.diagnostics().upstreamGuidance.devices, 'changed');
     assert.equal(output.includes(deviceRule), !enabled);
   }
 });
