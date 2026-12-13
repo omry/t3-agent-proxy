@@ -1,17 +1,12 @@
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createGuidancePolicy } from './policy.mjs';
-import { templates, fixed } from './instructions.mjs';
 import { startMcpProxy } from './mcp-proxy.mjs';
 import { MAX_FRAME_BYTES } from './framing.mjs';
 import { runProcess } from './process.mjs';
 
 const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(name =>
   fileURLToPath(new URL(`../bin/${name}`, import.meta.url)));
-const RUNTIME_START = "<runtime_info>In case you're asked: you are running in T3 Code through the Claude Code harness.";
-// Exact end of T3's captured 5611 append. User launch-argument appends follow it.
-export const CLAUDE_APPEND_END = fixed.claudeAppendEnd;
-const deviceSections = templates.claudeDevices.flatMap(([[, standard, override]]) => [standard, override]);
 
 export function createClaudePolicy(overrides, report = () => {}, { requireCharts, requireIssueLinking } = {}) {
   // Claude's SDK carries no T3 version. Do not invent one or claim a version match.
@@ -20,29 +15,10 @@ export function createClaudePolicy(overrides, report = () => {}, { requireCharts
     guidanceSourceVersion: '0.1.14-nightly.20261202.5611', provider: 'claude' }, report, overrides);
 }
 
-function rewriteDeviceSection(value, policy) {
-  if (!value.startsWith('## T3 Code devices\n')) return value;
-  return policy.rewriteContext('t3_code_tools', value);
-}
-
-export function rewriteClaudeAppend(value, policy, report = () => {}) {
-  if (typeof value !== 'string' || !value.startsWith('<runtime_info>')) return value;
-  const start = value.indexOf('\n\n## T3 Code orchestration\n\n');
-  const marker = value.indexOf(CLAUDE_APPEND_END, start);
-  if (!value.startsWith(RUNTIME_START) || start < 0 || marker < 0) { policy.unknown('claudeEnvelope'); report('unrecognized_claude_prompt'); return value; }
-  const end = marker + CLAUDE_APPEND_END.length;
-  let tail = value.slice(end);
-  // Rewrite a complete captured device section only. Preserve user append text.
-  if (tail.startsWith('\n## T3 Code devices\n')) {
-    const section = deviceSections.find(text =>
-      tail.startsWith('\n' + text + '\n') &&
-      (tail.length === text.length + 2 || tail[text.length + 2] === '\n'));
-    if (section) tail = '\n' + rewriteDeviceSection(section, policy) + tail.slice(section.length + 1);
-    else { policy.unknown('claudeDeviceBoundary'); report('unrecognized_claude_device_guidance'); }
-  }
-  const runtime = policy.rewriteContext('t3_code_runtime', value.slice(0, start));
-  const orchestration = policy.providerInstructions(value.slice(start, end));
-  return runtime + orchestration + tail;
+// The SDK sends T3 and launch-argument appends as one field. No part of
+// that string establishes authorship, including text after a known suffix.
+export function rewriteClaudeAppend(value, policy, devices = false) {
+  return policy.claudeAppend(value, devices);
 }
 
 function routeServers(servers, proxy) {
@@ -86,7 +62,7 @@ export async function rewriteClaudeArgs(args, proxy) {
   return updated;
 }
 
-export function createClaudeRewriter(policy, proxy, report = () => {}) {
+export function createClaudeRewriter(policy, proxy) {
   let initialized = false;
   const subagentHookIds = new Set();
   const pendingHooks = new Set();
@@ -96,15 +72,17 @@ export function createClaudeRewriter(policy, proxy, report = () => {}) {
         const request = message.request;
         if (request?.subtype === 'initialize') {
           initialized = true;
-          request.appendSystemPrompt = rewriteClaudeAppend(request.appendSystemPrompt, policy, report);
+          subagentHookIds.clear();
+          pendingHooks.clear();
           for (const hook of request.hooks?.SubagentStart ?? []) {
             for (const id of hook.hookCallbackIds ?? []) if (typeof id === 'string') subagentHookIds.add(id);
           }
+          request.appendSystemPrompt = rewriteClaudeAppend(request.appendSystemPrompt, policy, subagentHookIds.size > 0);
         } else if (initialized && request?.subtype === 'mcp_set_servers') routeServers(request.servers, proxy);
       } else if (message?.type === 'control_response' && pendingHooks.delete(message.response?.request_id)) {
         const hook = message.response?.response?.hookSpecificOutput;
         if (message.response.subtype === 'success' && hook?.hookEventName === 'SubagentStart' && typeof hook.additionalContext === 'string') {
-          hook.additionalContext = rewriteDeviceSection(hook.additionalContext, policy);
+          hook.additionalContext = policy.claudeDeviceHook(hook.additionalContext);
         }
       }
       return message;
@@ -131,7 +109,7 @@ export function runClaudeWrapper({ realClaude, args, input, output, stderr, repo
         shouldRewriteToolResult: name => policy.shouldRewriteToolResult(name),
         rewriteToolResult: (message, name) => policy.rewriteToolResult(message, name) });
       try {
-        return { args: await rewriteClaudeArgs(args, proxy), ...createClaudeRewriter(policy, proxy, report), close: () => proxy.close() };
+        return { args: await rewriteClaudeArgs(args, proxy), ...createClaudeRewriter(policy, proxy), close: () => proxy.close() };
       } catch (error) { await proxy.close(); throw error; }
     } });
 }

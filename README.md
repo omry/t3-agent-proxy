@@ -49,9 +49,9 @@ API, CLI, or connector is the better interface.
 - Keeps T3's chart requirement by default. Set `"requireCharts": false` at
   the top level of the provider configuration to make charts optional for
   trends and comparisons. Explicit visual requests keep their delivery rules.
-- In multi-folder workspaces, directs the agent to follow each repository's
-  version-control instructions and commit separately when committing.
-  T3's workspace paths and repository labels stay intact.
+- Keeps recognized Codex and Antigravity workspace paths and labels. In
+  multi-folder workspaces, directs the agent to follow each repository's
+  version-control instructions and commit separately in each repository.
 - Normalizes `next` hints in identified waiting-tool replies and matching
   output-schema literals. Preserves task identity, status, timeout facts,
   input schemas, user input, and unrelated result data.
@@ -61,10 +61,12 @@ API, CLI, or connector is the better interface.
   reports both proxy-process access and the current Codex turn's marker test.
   Claude and Antigravity keep their own permission settings.
 
-The policy also applies to unsupported versions. Claude's SDK does not expose
-the T3 version. If an adapter cannot separate T3 instructions from user text,
-it preserves the ambiguous text. See [policy boundaries and review](docs/usage.md#instruction-review)
-for details. The live diagnostic requires inspection of the actual context.
+The policy also applies to unsupported versions. Claude's SDK combines T3
+instructions, workspace details and custom launch text in one append field.
+The proxy replaces the entire field, so those workspace details and custom
+appends are lost. Separate user messages stay intact. See
+[instruction review](docs/usage.md#instruction-review) for provider limits.
+The live diagnostic requires inspection of the actual context.
 
 ## Install and configure
 

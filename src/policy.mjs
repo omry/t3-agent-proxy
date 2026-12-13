@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { selectCompatibility } from './compatibility.mjs';
 import { resolveOverrides } from './config.mjs';
-import { templates, toolTemplates, legacyToolTemplates, fixed, providerEnvelopes } from './instructions.mjs';
+import { templates, toolTemplates, legacyToolTemplates, fixed, claudeInstructions, acpInstructions } from './instructions.mjs';
 import shortDescriptions from './tool-descriptions.json' with { type: 'json' };
 export { REVIEW_GUIDANCE, REVIEW_FIXER_GUIDANCE, DELEGATE_WAITING_GUIDANCE, PR_WAITING_GUIDANCE,
   BROWSER_ROUTING_GUIDANCE, ENVIRONMENT_ROUTING_GUIDANCE, PR_TOOL_ROUTING_GUIDANCE } from './instructions.mjs';
@@ -36,6 +36,13 @@ function compile(variants) {
 const catalog = new Map();
 for (const [name, variants] of Object.entries({ ...templates, ...toolTemplates })) catalog.set(name, compile(variants));
 for (const [name, variants] of Object.entries(legacyToolTemplates)) catalog.set('legacy_' + name, compile(variants));
+
+// Each Codex tools field is a single comparison unit. Markdown headings
+// cannot select a capability or split an unfamiliar field.
+catalog.set('tools', compile([
+  ...templates.browser, ...templates.devices,
+  ...templates.devices.map(device => [...templates.browser.at(-1), '\n\n', ...device]),
+]));
 
 const warnings = {
   reviewWorkflow: 'unrecognized_review_guidance', prWaiting: 'unrecognized_pr_wait_guidance',
@@ -126,16 +133,6 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
     return '';
   };
 
-  function toolsContext(value) {
-    const browser = legacy ? 'legacyBrowser' : 'browser';
-    const device = compatibility.provider === 'claude' ? 'claudeDevices' : 'devices';
-    const blocks = value.split(/\r?\n\r?\n(?=## T3 Code devices\b)/);
-    const outputs = [];
-    if (!blocks[0].startsWith('## T3 Code devices')) outputs.push(select(browser, blocks.shift()));
-    if (blocks.length) outputs.push(select(device, blocks.join('\n\n')));
-    return outputs.join(value.includes('\r\n') ? '\r\n\r\n' : '\n\n');
-  }
-
   function workspace(value) {
     const lines = value.split(/\r?\n/);
     if (lines[0] !== '<workspace_folders>' || lines.at(-1) !== '</workspace_folders>') {
@@ -182,28 +179,45 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
     }
     if (/^t3_code_orchestration_\d+$/.test(key)) return orchestration(key, value);
     if (key === 't3_code_runtime') return runtime(value);
-    if (key === 't3_code_tools') return toolsContext(value);
+    if (key === 't3_code_tools') return select(legacy ? 'legacyBrowser' : 'tools', value);
     if (key === 't3_code_workspace') return workspace(value);
     observe('newContext', 'changed');
     return '';
   }
 
-  // A single fixed provider envelope may contain multiple Codex sections.
-  // Compose it from local parts. Never infer an instruction boundary from a
-  // sentence or allow extra free text to enter the rebuilt envelope.
-  function providerInstructions(input, { mode, devices = false } = {}) {
-    const claude = compatibility.provider === 'claude';
-    const envelopes = providerEnvelopes({ claude, mode, devices });
-    for (const parts of envelopes) {
-      const original = render(parts, {});
+  function claudeAppend(input, devices) {
+    const parts = claudeInstructions(devices);
+    const output = render(parts, choices);
+    const matches = input === render(claudeInstructions(devices, true), {}) || input === render(parts, {});
+    observe('claudeAppend', matches ? 'unchanged' :
+      typeof input !== 'string' || input === output ? 'unknown' : 'changed');
+    return output;
+  }
+
+  function acpEnvelope(input) {
+    // Without T3 MCP, the entire field can be just the mode instruction.
+    for (const snapshot of [fixed.acpPlan, fixed.acpDefault]) {
+      if (input === snapshot) {
+        observe('acpEnvelope', 'unchanged');
+        return snapshot;
+      }
+    }
+    for (const mode of ['Plan', 'Default']) for (const devices of [false, true]) {
+      const parts = acpInstructions(mode, devices);
       const output = render(parts, choices);
-      if (input === original || input === output) {
-        observe('providerInstructions', input === original ? 'unchanged' : 'unknown');
+      if (input === render(acpInstructions(mode, devices, true), {}) || input === render(parts, {})) {
+        observe('acpEnvelope', 'unchanged');
+        return output;
+      }
+      if (input === output) {
+        unknown('acpEnvelope');
         return output;
       }
     }
-    observe('providerInstructions', 'changed');
-    return render(envelopes.at(-1), choices);
+    observe('acpEnvelope', 'changed');
+    // No reviewed mode or device capability can be established from this
+    // block. Do not infer either one from a heading.
+    return render(acpInstructions(null, false), choices);
   }
 
   function describe(tool) {
@@ -267,7 +281,9 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
   if (!compatibility.fixSet) report('unsupported_t3_version');
   else report(`t3_fixset_${compatibility.fixSet}`);
   return {
-    ...compatibility, rewriteContext, providerInstructions, unknown,
+    ...compatibility, rewriteContext, claudeAppend, acpEnvelope, unknown,
+    claudeDeviceHook: input => select('claudeDevices', input),
+    acpAppend: input => select('pr', typeof input === 'string' ? input : '', 'acpAppend'),
     rewriteDeveloperContext: message => rewriteDeveloperContext(message, rewriteContext),
     rewriteToolsList: message => {
       for (const tool of Array.isArray(message?.result?.tools) ? message.result.tools : []) {

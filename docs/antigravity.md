@@ -70,13 +70,18 @@ rules select guidance rewrites. Antigravity reports assumed compatibility,
 even when that T3 version has Codex fixture coverage. Unsupported versions
 still use the local policy.
 
-ACP does not provide a developer-message field. T3 sends its instruction
-block before `<user_request>` inside a text block. The adapter rewrites the
-recognized leading envelope in successful T3 sessions. It preserves the user
-request, attachments, app context, and unrelated protocol traffic. It rebuilds
-the identified instructions from local templates for the selected mode.
-An ambiguous envelope or mode is preserved and reported as unknown. It also
-rewrites the session PR-linking append and T3's separate final runtime block.
+ACP does not provide a developer-message field. T3 tags the instruction
+block with `<t3_code_instructions>` and the user message with `<user_request>`.
+The wrapper compares the complete instruction block with reviewed snapshots,
+including mode-only snapshots. It preserves the user request, attachments
+and app context. Ordinary follow-up messages need no tags.
+
+Only a complete match selects mode and device guidance. A changed block gets
+local instructions without either, so the agent may miss a switch to Plan
+mode. The wrapper does not guess the mode from a heading. If the opening
+instruction tag is present but the framing is malformed, the wrapper stops
+with an error before forwarding the message. The session PR-linking append
+and separate final runtime block are handled independently.
 
 Antigravity 1.5.24 does not advertise HTTP MCP. T3 therefore launches its stdio
 `acp-mcp-bridge`; the wrapper routes that bridge's endpoint through the shared

@@ -100,15 +100,14 @@ test('unfamiliar guidance uses local wording and malformed workspace blocks are 
   assert.equal(unsupported.rewriteContext('t3_code_workspace', workspace), neutral);
 });
 
-test('Claude changes only T3 runtime and orchestration, preserving appended user text', () => {
+test('Claude excludes mixed workspace and launch text while applying local chart settings', () => {
   const { appendSystemPrompt } = capture('claude-guidance-5611');
   const suffix = '\n\n' + visuals + '\n' + workspace;
   const input = appendSystemPrompt.replace('\n\n## T3 Code orchestration', '\n\n' + workspace + '\n\n## T3 Code orchestration');
   const result = rewriteClaudeAppend(input + suffix, createClaudePolicy({}, undefined, { requireCharts: false }));
-  assert.ok(result.endsWith(suffix));
-  const trusted = result.slice(0, -suffix.length);
-  assert.ok(trusted.includes(neutral));
-  assert.ok(trusted.includes(optional.split('\n')[2]));
+  assert.doesNotMatch(result, /workspace_folders|main tree/);
+  assert.ok(result.includes(optional.split('\n')[2]));
+  assert.equal(result, rewriteClaudeAppend(appendSystemPrompt, createClaudePolicy({}, undefined, { requireCharts: false })));
 });
 
 test('Antigravity changes the leading instructions and final runtime, preserving user and attachment text', () => {

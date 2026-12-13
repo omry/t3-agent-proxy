@@ -8,7 +8,6 @@ const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(n
   fileURLToPath(new URL(`../bin/${name}`, import.meta.url)));
 const OPEN = '<t3_code_instructions>\n';
 const BOUNDARY = '\n</t3_code_instructions>\n\n<user_request>\n';
-const RUNTIME = "<runtime_info>In case you're asked: you are running in T3 Code through the Antigravity harness";
 const SETUP = new Set(['session/new', 'session/load', 'session/resume', 'session/fork']);
 
 export function createAntigravityPolicy(version, overrides, report = () => {}, { requireCharts, requireIssueLinking } = {}) {
@@ -24,30 +23,16 @@ export function isAntigravityAcpInvocation(args) {
 }
 
 export function rewriteAntigravityPrompt(value, policy, report = () => {}) {
-  if (typeof value !== 'string' || !value.startsWith(OPEN)) return value;
+  if (typeof value !== 'string' || !value.startsWith('<t3_code_instructions>')) return value;
+  // Only the T3 wire tags delimit the two fields. The entire instruction
+  // field is one comparison unit, even when it contains several headings.
   const end = value.indexOf(BOUNDARY, OPEN.length);
-  if (end < 0 || !value.endsWith('\n</user_request>')) {
-    policy.unknown('acpEnvelope'); report('unrecognized_antigravity_prompt'); return value;
+  if (!value.startsWith(OPEN) || end < 0 || !value.endsWith('\n</user_request>')) {
+    policy.unknown('acpEnvelope');
+    report('unrecognized_antigravity_prompt');
+    throw new Error('unrecognized_antigravity_prompt');
   }
-  const body = value.slice(OPEN.length, end);
-  if (!/^## T3 Code interaction mode: (Default|Plan)\n\n/.test(body)) {
-    policy.unknown('acpEnvelope'); report('unrecognized_antigravity_prompt'); return value;
-  }
-  // ACP has no developer role. Only the leading T3 envelope is application
-  // context; never scan the user_request suffix or other content blocks.
-  const updated = policy.providerInstructions(body, {
-    mode: body.startsWith('## T3 Code interaction mode: Plan') ? 'Plan' : 'Default',
-    devices: body.includes('\n\n## T3 Code devices\n'),
-  });
-  return OPEN + updated + value.slice(end);
-}
-
-function rewritePrAppend(value, policy, report) {
-  if (typeof value !== 'string') return value;
-  if (!value.startsWith('<pull_request_linking>\n') || !value.endsWith('\n</pull_request_linking>')) {
-    policy.unknown('acpAppend'); report('unrecognized_antigravity_system_append'); return value;
-  }
-  return policy.rewriteContext('t3_code_runtime', value);
+  return OPEN + policy.acpEnvelope(value.slice(OPEN.length, end)) + value.slice(end);
 }
 
 function routeServers(servers, proxy) {
@@ -86,7 +71,7 @@ export function createAntigravityRewriter({ proxy, overrides, requireCharts, req
         if (pending.size >= 4096) throw new Error('too_many_session_requests');
         routeServers(params.mcpServers, proxy);
         const system = params._meta?.antigravity?.systemPrompt;
-        if (system) system.append = rewritePrAppend(system.append, policy, report);
+        if (system && Object.hasOwn(system, 'append')) system.append = policy.acpAppend(system.append);
         pending.set(message.id, { method: message.method, sessionId: params.sessionId });
       } else if (initialized && message.method === 'session/prompt' && sessions.has(params.sessionId) && Array.isArray(params.prompt)) {
         // T3 prepends app-context blocks, then sends its user envelope, then
@@ -96,9 +81,8 @@ export function createAntigravityRewriter({ proxy, overrides, requireCharts, req
         const user = params.prompt[index];
         if (user?.type === 'text') user.text = rewriteAntigravityPrompt(user.text, policy, report);
         const last = params.prompt.at(-1);
-        if (params.prompt.length > 1 && last?.type === 'text' && typeof last.text === 'string' &&
-            (last.text.startsWith(RUNTIME + '.') || last.text.startsWith(RUNTIME + ',')) &&
-            /^<runtime_info>[^\n]+<\/runtime_info>(?:\n|$)/.test(last.text)) {
+        if (index >= 0 && index < params.prompt.length - 1 && last?.type === 'text' && typeof last.text === 'string' &&
+            last.text.startsWith('<runtime_info>')) {
           last.text = policy.rewriteContext('t3_code_runtime', last.text);
         }
       }
