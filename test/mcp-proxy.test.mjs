@@ -228,15 +228,16 @@ test('stream tool output passes through before the upstream closes', async t => 
   while (!(await reader.read()).done) { /* Drain. */ }
 });
 
-test('unrecognized metadata is forwarded unchanged and warns without exposing content', async t => {
+test('unrecognized metadata is replaced and warns without exposing content', async t => {
   const { url, events } = await setup(t, (_req, res, body) => {
     res.setHeader('content-type', 'application/json');
     const data = listed(body.id); data.result.tools[0].description = 'Unknown review requirement: private-marker';
     res.end(JSON.stringify(data));
   });
   const data = await (await post(url, { id: 2, method: 'tools/list' })).json();
-  assert.equal(data.result.tools[0].description, 'Unknown review requirement: private-marker');
-  assert.deepEqual(events, ['t3_fixset_legacy', 'mcp_endpoint_redirected', 'unrecognized_review_guidance']);
+  assert.ok(data.result.tools[0].description.includes(REVIEW_GUIDANCE));
+  assert.ok(events.includes('unrecognized_review_guidance'));
+  assert.doesNotMatch(JSON.stringify({data,events}), /private-marker/);
 });
 
 test('unknown routes, web origins and external/stale endpoints are rejected', async t => {

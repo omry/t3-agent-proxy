@@ -45,7 +45,7 @@ test('missing or conflict-free PR metadata still needs context inspection', () =
 });
 
 for (const recognized of [false, true]) test(`proxy-check endpoint inspects effective 5191 watch metadata: recognized=${recognized}`, async t => {
-  // Unknown surrounding wording must keep the full-description rewrite from matching.
+  // A changed source must be reported separately from the effective policy.
   const description = recognized ? fixture.watch_pull_request
     : fixture.watch_pull_request.replace('The watch stays on:', 'The watch remains active:');
   const upstream = http.createServer(async (req, res) => {
@@ -66,7 +66,10 @@ for (const recognized of [false, true]) test(`proxy-check endpoint inspects effe
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'proxy-check', arguments: {} } }) });
   const message = await response.json();
   const evidence = message.result.structuredContent.prWaitingEvidence;
-  assert.equal(evidence?.status, recognized ? 'unknown' : 'fail');
-  assert.equal(evidence.findings.length, recognized ? 0 : 1);
-  assert.equal(message.result.content[0].text.includes('PR waiting: FAIL'), !recognized);
+  assert.equal(evidence?.status, 'unknown');
+  assert.equal(evidence.findings.length, 0);
+  assert.doesNotMatch(message.result.content[0].text, /PR waiting: FAIL/);
+  const comparison = message.result.structuredContent.upstreamComparison;
+  assert.equal(comparison.status, recognized ? 'unchanged' : 'changed');
+  assert.deepEqual(comparison.changed, recognized ? [] : ['tool.watch_pull_request']);
 });

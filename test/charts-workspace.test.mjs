@@ -85,18 +85,19 @@ test('Codex rewrites trusted workspace and visual entries and tagged developer r
   }
 });
 
-test('unknown wording, misplaced guidance and unsupported versions pass through', () => {
+test('unfamiliar guidance uses local wording and malformed workspace blocks are withheld', () => {
   const p = policy(false);
-  for (const value of [workspace.replace('Each Git', 'Each local Git'), workspace.slice(0, -1), 'notes\n' + workspace]) {
-    assert.equal(p.rewriteContext('t3_code_workspace', value), value);
+  assert.equal(p.rewriteContext('t3_code_workspace', workspace.replace('Each Git', 'Each local Git')), neutral);
+  for (const value of [workspace.slice(0, -1), 'notes\n' + workspace]) {
+    assert.equal(p.rewriteContext('t3_code_workspace', value), '');
   }
   const changed = visuals.replace('never `html_render`.', 'never `html_render`. New rule.');
-  assert.equal(p.rewriteContext(orchestration, changed), changed);
-  assert.equal(p.rewriteContext(orchestration, workspace), workspace);
-  assert.equal(p.rewriteContext('t3_code_runtime', visuals), visuals);
+  assert.equal(p.rewriteContext(orchestration, changed), optional);
+  assert.equal(p.rewriteContext(orchestration, workspace), optional);
+  assert.doesNotMatch(p.rewriteContext('t3_code_runtime', visuals), /Visuals and preview/);
   const unsupported = createPolicy('0.1.16', undefined, {}, { requireCharts: false });
-  assert.equal(unsupported.rewriteContext(orchestration, visuals), visuals);
-  assert.equal(unsupported.rewriteContext('t3_code_workspace', workspace), workspace);
+  assert.equal(unsupported.rewriteContext(orchestration, visuals).split('\n')[2], optional.split('\n')[2]);
+  assert.equal(unsupported.rewriteContext('t3_code_workspace', workspace), neutral);
 });
 
 test('Claude changes only T3 runtime and orchestration, preserving appended user text', () => {
@@ -125,5 +126,7 @@ test('Antigravity changes the leading instructions and final runtime, preserving
   assert.ok(prompt[0].text.includes(optional.split('\n')[2]));
   assert.ok(prompt[0].text.endsWith(user + '\n</user_request>'));
   assert.equal(prompt[1].text, user);
-  assert.equal(prompt[2].text, runtime + neutral);
+  assert.ok(prompt[2].text.startsWith(runtime.split('</runtime_info>')[0]));
+  assert.ok(prompt[2].text.endsWith('</runtime_info>\n\n' + neutral));
+  assert.equal(r.diagnostics().upstreamGuidance.runtimeInfo, 'changed');
 });

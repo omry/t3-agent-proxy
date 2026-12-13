@@ -80,13 +80,15 @@ system-prompt append in an `initialize` control request and HTTP MCP endpoints
 through `--mcp-config`. The wrapper also handles `mcp_set_servers` reconnections
 and correlated `SubagentStart` device guidance returned by T3's hook callback.
 Normal CLI invocations, version probes, user messages, custom system prompts,
-and user launch-argument append text pass through. Unknown T3 wording stays
-visible and produces fixed warnings without logging its contents.
+and user launch-argument append text pass through. The proxy rebuilds the identified T3
+append from local instructions. If it cannot identify the end of the T3
+append or separate an unfamiliar trailing device section from a user append,
+it preserves the ambiguous text and reports the missing comparison.
 
 The SDK does not supply T3's version on this boundary. Claude diagnostics report
 the version as unknown and compatibility as guarded by captured guidance.
 They do not claim a matching nightly range or exact-version/live support.
-Known substitutions still require their text guards. The model must inspect
+The model must inspect
 its actual context before declaring any compatibility check passed.
 
 Codex-specific writable-root policy does not apply to Claude. The Claude

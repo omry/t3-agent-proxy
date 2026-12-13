@@ -59,7 +59,7 @@ test('compaction reinjection: only tagged developer input_text changes', () => {
   assert.equal(message.params.items[2].content[0].text, fixture.context);
 });
 
-test('golden tool descriptions preserve schemas, names and unrelated descriptions', () => {
+test('golden tool descriptions retain names and schemas and withhold unknown descriptions', () => {
   const message = { id: 42, result: { nextCursor: 'page2', tools: [
     ...['delegate_task', 't3_thread_send'].map(name => ({ name, description: fixture[name],
       inputSchema: { type: 'object', properties: { task: { type: 'string' } } }, _meta: { x: true } })),
@@ -72,10 +72,11 @@ test('golden tool descriptions preserve schemas, names and unrelated description
     assert.equal(message.result.tools[i].description.includes('prior findings, responses, and unresolved objections'), false);
     before.result.tools[i].description = message.result.tools[i].description;
   }
+  delete before.result.tools[2].description;
   assert.deepEqual(before, message);
 });
 
-test('unknown guidance stays unchanged with a content-free warning', () => {
+test('unknown guidance uses local text with a content-free warning', () => {
   const message = context();
   message.params.additionalContext.t3_code_orchestration_01.value = 'Changed independent review guidance. private-marker';
   const before = structuredClone(message);
@@ -83,8 +84,10 @@ test('unknown guidance stays unchanged with a content-free warning', () => {
   const policy = createPolicy(fixture.sourceVersion.slice(1), code => events.push(code));
   events.length = 0;
   policy.rewriteDeveloperContext(message);
+  before.params.additionalContext.t3_code_orchestration_01.value = policy.rewriteContext('t3_code_orchestration_01', fixture.context);
   assert.deepEqual(message, before);
-  assert.deepEqual(events, ['unrecognized_review_guidance']);
+  assert.ok(events.includes('unrecognized_review_guidance'));
+  assert.doesNotMatch(events.join(' '), /private-marker/);
   for (const value of [null, {}, { params: {} }, { method: 'turn/start', params: { additionalContext: [] } }]) {
     assert.deepEqual(rewriteDeveloperContext(structuredClone(value)), value);
   }

@@ -1,9 +1,9 @@
 # T3 Agent Proxy
 
 T3 Agent Proxy provides local compatibility wrappers for T3's Codex, Claude and
-Antigravity providers. It rewrites known T3 instructions and tool descriptions
-so your workflow can control reviews, waits, tool selection, and recovery. T3 itself
-is not modified.
+Antigravity providers. It supplies locally reviewed instructions and tool
+descriptions so your workflow can control reviews, waits, tool selection, and
+recovery. T3 itself is unchanged.
 
 One npm package provides three executables:
 
@@ -14,7 +14,7 @@ One npm package provides three executables:
 | Antigravity | `t3-antigravity-proxy` | Agent Client Protocol (ACP) |
 
 All adapters share the guidance rules, MCP proxy, diagnostics and process
-forwarding. Antigravity has passed a live T3 `proxy-check` locally on Linux.
+forwarding. See [verification notes](docs/verification.md) for the scope of prior live checks.
 
 The package requires Node.js 24+ and an existing executable for the provider
 you use. It has no runtime dependencies. Codex supports npm-installed Windows
@@ -32,7 +32,13 @@ API, CLI, or connector is the better interface.
 
 ## What it changes
 
-- Rewrites recognized T3 guidance so your workflow controls review routing,
+- Uses local templates for identifiable T3 instruction blocks. If T3 changes
+  a block, the proxy supplies its approved version and flags the change in
+  `proxy-check`. New Codex application blocks in the T3 namespace are withheld.
+- Supplies reviewed descriptions for known tools, including short local
+  summaries. A new tool keeps its name and schemas. Its description is
+  withheld until review.
+- Lets your workflow control review routing,
   continuity, fixer assignment, delegate and PR waits, PR tool choice, device
   tool choice, environment linking, and browser versus API/CLI selection.
 - Removes T3's sudo-password collection requirement and command recipe without
@@ -46,20 +52,19 @@ API, CLI, or connector is the better interface.
 - In multi-folder workspaces, directs the agent to follow each repository's
   version-control instructions and commit separately when committing.
   T3's workspace paths and repository labels stay intact.
-- Normalizes known `next` hints in identified waiting-tool replies and matching
+- Normalizes `next` hints in identified waiting-tool replies and matching
   output-schema literals. Preserves task identity, status, timeout facts,
-  input schemas, user input, and unrelated result data. Unknown wording stays
-  visible and is reported.
+  input schemas, user input, and unrelated result data.
 - Routes T3 MCP connections through a loopback proxy and adds the read-only
   `proxy-check` diagnostic. Preserves authentication and stateless MCP metadata.
 - For Codex, adds configured writable roots to workspace-write turns and
   reports both proxy-process access and the current Codex turn's marker test.
   Claude and Antigravity keep their own permission settings.
 
-Codex selects rules using T3's reported version. Claude's SDK does not expose
-that version; it uses guarded substitutions for captured guidance and reports
-the version as unknown. Neither rewrite counts nor fixtures prove what the
-model received. The live diagnostic requires inspection of the actual context.
+The policy also applies to unsupported versions. Claude's SDK does not expose
+the T3 version. If an adapter cannot separate T3 instructions from user text,
+it preserves the ambiguous text. See [policy boundaries and review](docs/usage.md#instruction-review)
+for details. The live diagnostic requires inspection of the actual context.
 
 ## Install and configure
 
@@ -138,6 +143,8 @@ checks actual received guidance and tool descriptions, MCP connectivity, and
 any configured Codex writable roots. Waiting-tool descriptions and complete
 output schemas come from the authenticated upstream tool list after rewrites;
 the model must inspect its own visible context before reporting PASS.
+The separate upstream comparison flags changes for review even when all ten
+compatibility checks pass.
 
 See [verification notes](docs/verification.md) for live evidence and its limits.
 A clean instruction check does not demonstrate timers or timeout recovery.

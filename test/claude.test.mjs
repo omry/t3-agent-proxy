@@ -12,7 +12,7 @@ import { createClaudePolicy, rewriteClaudeAppend, rewriteClaudeArgs, createClaud
 import { REVIEW_GUIDANCE, DELEGATE_WAITING_GUIDANCE, BROWSER_ROUTING_GUIDANCE, PR_WAITING_GUIDANCE, WORKFLOW_WAITING_NEXT } from '../src/policy.mjs';
 import { DEFAULT_OVERRIDES, normalizeConfig, resolveConfigFile, loadConfig, writeConfig } from '../src/config.mjs';
 import { proxyCheckResult } from '../src/diagnostics.mjs';
-import { CLAUDE_DEVICE_TOOL_SEARCH } from '../src/routing.mjs';
+const CLAUDE_DEVICE_TOOL_SEARCH = 'Load them with ToolSearch';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/t3-claude-guidance-5611.json', import.meta.url)));
 const codexFixture = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-5611.json', import.meta.url)));

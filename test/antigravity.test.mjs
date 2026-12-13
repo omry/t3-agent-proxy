@@ -42,10 +42,12 @@ for (const key of ['instructionDefault','instructionDevices']) test(`Antigravity
   assert.equal(rewriteAntigravityPrompt(updated,policy()),updated);
 });
 
-test('Antigravity disabled overrides and unsupported versions preserve guidance', () => {
+test('Antigravity uses standard local wording with overrides disabled and applies policy on unsupported versions', () => {
   const disabled=Object.fromEntries(Object.keys(DEFAULT_OVERRIDES).map(k=>[k,false]));
-  for (const p of [policy(disabled),createAntigravityPolicy('0.2.0'),createAntigravityPolicy(null)]) {
-    assert.equal(rewriteAntigravityPrompt(fixture.instructionDevices,p),fixture.instructionDevices);
+  assert.equal(rewriteAntigravityPrompt(fixture.instructionDevices,policy(disabled)),fixture.instructionDevices);
+  for (const p of [createAntigravityPolicy('0.2.0'),createAntigravityPolicy(null)]) {
+    assert.equal(rewriteAntigravityPrompt(fixture.instructionDevices,p),rewriteAntigravityPrompt(fixture.instructionDevices,policy()));
+    assert.equal(p.diagnostics().fixSet,null);
   }
   const r=ready();
   assert.equal(r.diagnostics().provider,'antigravity');
@@ -156,7 +158,9 @@ test('Antigravity executable forwards ACP and authenticated deferred MCP traffic
     let raw='';for await (const chunk of req)raw+=chunk;
     const message=JSON.parse(raw);requests.push({message,exposure:req.headers['t3-tool-exposure']});
     const tools=[{name:'t3_thread_wait',description:THREAD_WAIT_END_TURN,inputSchema:{type:'object'},
-      outputSchema:{type:'object',properties:{next:{const:'Completion wakes this thread, so end your turn. Do not wait on it or poll it.'}}}}];
+      outputSchema:{type:'object',properties:{next:{const:'Completion wakes this thread, so end your turn. Do not wait on it or poll it.'}}}},
+      {name:'create_issue',description:'private new rule',inputSchema:{type:'object'}},
+      {name:'future_tool',description:'private new rule',inputSchema:{type:'object'},outputSchema:{type:'string'}}];
     let result;
     if (message.method==='tools/list') result={tools};
     else if (message.params.name==='tool_search') result={structuredContent:{tools},content:[{type:'text',text:JSON.stringify({tools})}]};
@@ -195,6 +199,10 @@ test('Antigravity executable forwards ACP and authenticated deferred MCP traffic
   assert.ok(result.search.result.structuredContent.tools[0].description.includes('preserve task identity'));
   assert.ok(JSON.parse(result.search.result.content[0].text).tools[0].description.includes('preserve task identity'));
   assert.equal(result.search.result.structuredContent.tools[0].outputSchema.properties.next.const,WORKFLOW_WAITING_NEXT);
+  for (const {tools} of [result.tools.result, result.search.result.structuredContent, JSON.parse(result.search.result.content[0].text)]) {
+    assert.equal(tools[1].description, "Create an issue in a project's configured tracker.");
+    assert.deepEqual(tools[2], {name:'future_tool',inputSchema:{type:'object'},outputSchema:{type:'string'}});
+  }
   assert.equal(result.waiting.result.structuredContent.next,WORKFLOW_WAITING_NEXT);
   assert.equal(result.waiting.result.structuredContent.timedOut,true);
   for(const name of ['check','nestedCheck'])assert.equal(result[name].result.structuredContent.provider,'antigravity');

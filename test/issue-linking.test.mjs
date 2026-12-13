@@ -34,7 +34,8 @@ for (const [provider, makePolicy] of Object.entries(adapters)) {
       const tools = [{ name: 'link_issue', description: mandatory, inputSchema: { type: 'object' } },
         { name: 'create_issue', description: mandatory }, { name: 'link_issue', description: mandatory + ' Changed.' }];
       const expected = structuredClone(tools);
-      if (!required) expected[0].description = description;
+      expected[1].description = "Create an issue in a project's configured tracker.";
+      expected[0].description = expected[2].description = required ? mandatory : description;
       policy.rewriteToolsList({ result: { tools } });
       assert.deepEqual(tools, expected);
       const check = proxyCheckResult(policy.diagnostics(), { tools });
@@ -63,14 +64,15 @@ for (const [provider, makePolicy] of Object.entries(adapters)) {
         assert.equal(observations.prToolRouting.unrecognized, 0);
         for (const phrase of ['link_issue', 'Link each PR']) {
           const changed = source.replace(phrase, 'unknown');
-          assert.equal(policy.rewriteContext('t3_code_runtime', changed), changed);
+          assert.doesNotMatch(policy.rewriteContext('t3_code_runtime', changed), /unknown|link_issue/);
+          assert.equal(policy.diagnostics().upstreamGuidance.pr, 'changed');
         }
       }
     }
   });
 }
 
-test('issue linking preserves untrusted inputs and unsupported versions', () => {
+test('issue linking preserves untrusted inputs and enforces local policy on unsupported versions', () => {
   const options = { requireIssueLinking: false };
   const policy = adapters.codex({}, options);
   const message = { method: 'turn/start', params: {
@@ -79,8 +81,8 @@ test('issue linking preserves untrusted inputs and unsupported versions', () => 
   } };
   assert.deepEqual(policy.rewriteDeveloperContext(structuredClone(message)), message);
   const unsupported = createPolicy('0.1.16', undefined, {}, options);
-  assert.equal(unsupported.rewriteContext('t3_code_runtime', pullRequestInstructions), pullRequestInstructions);
+  assert.doesNotMatch(unsupported.rewriteContext('t3_code_runtime', pullRequestInstructions), /link_issue/);
   const tools = [{ name: 'link_issue', description: mandatory }];
   unsupported.rewriteToolsList({ result: { tools } });
-  assert.equal(tools[0].description, mandatory);
+  assert.equal(tools[0].description, description);
 });

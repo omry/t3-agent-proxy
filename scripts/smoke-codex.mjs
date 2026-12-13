@@ -97,6 +97,8 @@ const server = http.createServer(async (request, response) => {
       outputSchema: { ...waitingFixture.tools[0].outputSchema, $comment: 'Isolated waiting schema evidence.' } },
     { name: 't3_thread_send', description: fixture.t3_thread_send, inputSchema: { type: 'object', properties: {} } },
     { name: 'watch_pull_request', description: fixture.watch_pull_request, inputSchema: { type: 'object', properties: {} } },
+    { name: 'create_issue', description: 'unreviewed-tool-marker', inputSchema: { type: 'object', properties: {} } },
+    { name: 'future_tool', description: 'unreviewed-tool-marker', inputSchema: { type: 'object', properties: { keep: { type: 'string' } } } },
     { name: 'task_status', description: delegateWaitFixture.task_status,
       inputSchema: { type: 'object', properties: { taskId: { type: 'string' } }, required: ['taskId'] },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false } },
@@ -200,6 +202,9 @@ requires_openai_auth = false
     assert.deepEqual(tool.inputSchema, { type: 'object', properties: {} });
   }
   assert.ok(t3.tools['proxy-check'], 'Local diagnostic tool loaded by real Codex');
+  assert.equal(t3.tools.create_issue.description, "Create an issue in a project's configured tracker.");
+  assert.ok(!t3.tools.future_tool.description);
+  assert.deepEqual(t3.tools.future_tool.inputSchema.properties.keep, { type: 'string' });
   const expectWorkflowWait = Boolean(fixture.originalReviewText) && overrides.reviewWorkflow;
   assert.equal(t3.tools.task_status.description.includes(DELEGATE_WAITING_GUIDANCE), expectWorkflowWait);
   if (!expectWorkflowWait) assert.equal(t3.tools.task_status.description, delegateWaitFixture.task_status);
@@ -261,11 +266,12 @@ requires_openai_auth = false
   assert.equal(developerText(modelRequests[0]).includes('names a page or tab'), !overrides.browserRouting && hasPageCondition);
   await call('thread/inject_items', { threadId: thread.thread.id, items: Object.entries(context).map(([tag, entry], i) => {
     return { type: 'message', role: 'developer', content: [{ type: 'input_text',
-      text: `<${tag}>${entry.value}${i === 0 ? '\ncompaction-reinjection-marker' : ''}</${tag}>` }] };
+      text: `<${tag}>${entry.value}${i === 0 ? '\nunreviewed-instruction-marker' : ''}</${tag}>${i === 0 ? '\ncompaction-reinjection-marker' : ''}` }] };
   }) });
   await runTurn();
   assert.equal(modelRequests.length, 2);
   assert.ok(JSON.stringify(modelRequests[1]).includes('compaction-reinjection-marker'));
+  assert.doesNotMatch(JSON.stringify(modelRequests[1]), /unreviewed-(instruction|tool)-marker/);
   assert.equal(developerText(modelRequests[1]).includes(REVIEW_GUIDANCE), overrides.reviewWorkflow);
   assert.equal(developerText(modelRequests[1]).includes(DELEGATE_WAITING_GUIDANCE), expectWorkflowWait);
   assert.equal(developerText(modelRequests[1]).includes(oldBullet), !overrides.reviewWorkflow);
@@ -288,6 +294,9 @@ requires_openai_auth = false
   const diagnosticText = JSON.stringify(diagnosticOutput.output);
   assert.ok(diagnosticText.includes('Diagnostic checklist:'), diagnosticText.slice(0, 500));
   assert.ok(diagnosticText.includes('orchestrator_capabilities'));
+  assert.ok(diagnosticText.includes('Upstream changes pending review:'));
+  assert.ok(diagnosticText.includes('tool.create_issue'));
+  assert.ok(diagnosticText.includes('newTool'));
   assert.ok(diagnosticText.includes('Counts cover the whole wrapper process'));
   assert.ok(diagnosticText.includes('Compatibility: covered by exact-version automated tests.') ||
     diagnosticText.includes('Compatibility: assumed compatible through the latest matching version range.'));

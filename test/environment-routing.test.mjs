@@ -53,7 +53,7 @@ for (const enabled of [false, true]) {
   });
 }
 
-test('4774 environment routing requires both exact bullets before changing either', () => {
+test('4774 environment routing replaces the whole section when a bullet changes', () => {
   for (const bullet of originalBullets) {
     for (const changed of [fixture.context.replace(bullet, ''), fixture.context.replace(bullet, `${bullet} private changed rule`)]) {
       const events = [];
@@ -63,9 +63,9 @@ test('4774 environment routing requires both exact bullets before changing eithe
       const message = { method: 'turn/start', params: { additionalContext: {
         t3_code_orchestration_02: { kind: 'application', value: changed },
       } } };
-      const before = structuredClone(message);
       policy.rewriteDeveloperContext(message);
-      assert.deepEqual(message, before);
+      assert.ok(message.params.additionalContext.t3_code_orchestration_02.value.includes(ENVIRONMENT_ROUTING_GUIDANCE));
+      assert.doesNotMatch(JSON.stringify(message), /private changed/);
       assert.equal(policy.diagnostics().observations.environmentRouting.unrecognized, 1);
       assert.ok(events.includes('unrecognized_environment_routing_guidance'));
       assert.ok(!events.join(' ').includes('private changed rule'));
@@ -86,9 +86,8 @@ test('4774 environment routing stays independent of other overrides and unsuppor
   const message = { method: 'turn/start', params: { additionalContext: {
     t3_code_orchestration_02: { kind: 'application', value: fixture.context },
   } } };
-  const before = structuredClone(message);
   createPolicy('0.1.4').rewriteDeveloperContext(message);
-  assert.deepEqual(message, before);
+  assert.ok(message.params.additionalContext.t3_code_orchestration_02.value.includes(ENVIRONMENT_ROUTING_GUIDANCE));
 });
 
 const oldFixture = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-4580.json', import.meta.url)));
@@ -183,9 +182,9 @@ for (const environment of environmentCases) {
           const message = { method: 'turn/start', params: { additionalContext: {
             t3_code_orchestration_02: { kind: 'application', value: changed },
           } } };
-          const before = structuredClone(message);
           policy.rewriteDeveloperContext(message);
-          assert.deepEqual(message, before);
+          assert.ok(message.params.additionalContext.t3_code_orchestration_02.value.includes(ENVIRONMENT_ROUTING_GUIDANCE));
+          assert.doesNotMatch(JSON.stringify(message), /private changed/);
           assert.equal(policy.diagnostics().observations.environmentRouting.unrecognized, 1);
           assert.ok(events.includes('unrecognized_environment_routing_guidance'));
           assert.ok(!events.join(' ').includes('private changed rule'));

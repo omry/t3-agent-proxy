@@ -153,7 +153,7 @@ async function launchIsolatedPublic(t, realCodex, args = ['app-server'], config 
   await mkdir(path.join(root, 'bin'), { recursive: true });
   await mkdir(path.join(root, 'src'), { recursive: true });
   for (const file of ['bin/t3-codex-proxy.mjs', 'src/config.mjs', 'src/configure.mjs', 'src/framing.mjs',
-    'src/process.mjs', 'src/mcp-proxy.mjs', 'src/policy.mjs', 'src/routing.mjs', 'src/compatibility.mjs', 'src/diagnostics.mjs', 'src/wrapper.mjs']) {
+    'src/process.mjs', 'src/mcp-proxy.mjs', 'src/policy.mjs', 'src/instructions.mjs', 'src/tool-descriptions.json', 'src/compatibility.mjs', 'src/diagnostics.mjs', 'src/wrapper.mjs']) {
     await copyFile(file, path.join(root, file));
   }
   await chmod(path.join(root, 'bin/t3-codex-proxy.mjs'), 0o755);
@@ -346,14 +346,14 @@ test('concurrent old and current wrappers select independent policies and preser
   }));
 });
 
-test('missing or invalid T3 version warns and forwards guidance without a legacy fallback', { timeout: 10000 }, async t => {
+test('missing or invalid T3 version warns and applies the current local template', { timeout: 10000 }, async t => {
   for (const version of [null, 'unknown-private-marker']) {
     const peer = launch(t, ['app-server'], fake, version);
     peer.send({ id: 92, method: 'turn/start', params: {
       additionalContext: { t3_code_orchestration_01: { kind: 'application', value: fixture.context } },
     } });
     const turn = (await peer.waitFor(x => x.id === 92)).result.received;
-    assert.equal(turn.params.additionalContext.t3_code_orchestration_01.value, fixture.context);
+    assert.ok(turn.params.additionalContext.t3_code_orchestration_01.value.includes(REVIEW_GUIDANCE));
     peer.child.stdin.end();
     assert.equal((await peer.exit).code, 0);
     assert.ok(peer.stderr().includes('unsupported_t3_version'));

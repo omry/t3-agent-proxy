@@ -6,6 +6,8 @@ import { createPolicy, REVIEW_GUIDANCE, REVIEW_FIXER_GUIDANCE, DELEGATE_WAITING_
 const fixtures = ['t3-guidance.json', 't3-guidance-3669.json', 't3-guidance-0.1.3.json', 't3-guidance-3991.json', 't3-guidance-4119.json', 't3-guidance-4580.json']
   .map(name => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url))));
 
+const runtimeInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the Codex harness, as model-1 with high reasoning effort. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>`;
+
 for (const fixture of fixtures) {
   for (const reviewWorkflow of [false, true]) for (const prWaiting of [false, true]) for (const browserRouting of [false, true]) for (const environmentRouting of [false, true]) {
     test(`${fixture.sourceVersion}: review=${reviewWorkflow}, PR waiting=${prWaiting}, browser=${browserRouting}, environment=${environmentRouting} stay independent`, () => {
@@ -13,10 +15,10 @@ for (const fixture of fixtures) {
       const policy = createPolicy(fixture.sourceVersion.slice(1), event => events.push(event), {
         reviewWorkflow, prWaiting, browserRouting, environmentRouting, prToolRouting: false, deviceRouting: false,
       });
-      const runtime = `<runtime_info>private runtime marker</runtime_info>\n\n${fixture.pullRequestInstructions}`;
+      const runtime = `${runtimeInfo}\n\n${fixture.pullRequestInstructions}`;
       const browserContext = fixture.sections?.find(section => section.startsWith('### Visuals and preview'));
       const environmentContext = fixture.sections?.find(section => section.includes('Another machine: `t3_environment_links`'));
-      const browserTools = `${fixture.browserTools}\n\n## T3 Code devices\nprivate device marker`;
+      const browserTools = fixture.browserTools;
       const message = { method: 'turn/start', params: { additionalContext: {
         t3_code_orchestration_01: { kind: 'application', value: fixture.context },
         ...(environmentContext ? { t3_code_orchestration_02: { kind: 'application', value: environmentContext } } : {}),
@@ -47,7 +49,7 @@ for (const fixture of fixtures) {
         assert.equal(environment.includes('Another machine: `t3_environment_links`'), !environmentRouting);
         assert.equal(environment.includes('A machine the user names that is not linked'), !environmentRouting);
       }
-      assert.ok(actual.t3_code_tools.value.endsWith('## T3 Code devices\nprivate device marker'));
+      assert.ok(actual.t3_code_tools.value.includes('## T3 Code'));
       assert.ok(actual.t3_code_tools.value.includes('preview_status'));
       assert.ok(actual.t3_code_tools.value.includes('preview_open'));
       assert.ok(actual.t3_code_tools.value.includes('locators over coordinates'));
@@ -75,7 +77,7 @@ for (const fixture of fixtures) {
         assert.ok(!actual.t3_code_runtime.value.includes('For PR waits, no sleep'));
         assert.ok(!actual.t3_code_runtime.value.includes('so do not poll or run your own watcher'));
         assert.ok(!actual.t3_code_runtime.value.includes('do not watch or poll PRs'));
-        assert.ok(actual.t3_code_runtime.value.startsWith('<runtime_info>private runtime marker</runtime_info>'));
+        assert.ok(actual.t3_code_runtime.value.startsWith(runtimeInfo));
         assert.ok(actual.t3_code_runtime.value.includes('link_pull_request'));
         if (fixture.pullRequestInstructions.includes('link_pull_requests for several')) {
           assert.ok(actual.t3_code_runtime.value.includes(
@@ -228,15 +230,13 @@ test('environment routing follows moved sections and reports changed wording wit
   const changed = { method: 'turn/start', params: { additionalContext: {
     t3_code_orchestration_07: { kind: 'application', value: 'Another machine: private changed `t3_environment_links` guidance' },
   } } };
-  const before = structuredClone(changed);
   policy.rewriteDeveloperContext(changed);
-  assert.deepEqual(changed, before);
-  assert.equal(policy.diagnostics().observations.environmentRouting.unrecognized, 1);
-  assert.ok(events.includes('unrecognized_environment_routing_guidance'));
+  assert.equal(changed.params.additionalContext.t3_code_orchestration_07.value, '');
+  assert.equal(policy.diagnostics().upstreamGuidance.extraOrchestration, 'changed');
   assert.ok(!events.join(' ').includes('private changed'));
 });
 
-test('disabled overrides produce no guidance warnings', () => {
+test('disabled overrides still report upstream changes', () => {
   const events = [];
   const policy = createPolicy('0.1.3', code => events.push(code), { reviewWorkflow: false, prWaiting: false, browserRouting: false });
   events.length = 0;
@@ -246,14 +246,13 @@ test('disabled overrides produce no guidance warnings', () => {
     t3_code_tools: { kind: 'application', value: 'Unknown private browser marker' },
   } } };
   const tools = { result: { tools: [{ name: 'watch_pull_request', description: 'Unknown private PR marker' }] } };
-  const before = structuredClone({ message, tools });
   policy.rewriteDeveloperContext(message);
   policy.rewriteToolsList(tools);
-  assert.deepEqual({ message, tools }, before);
-  assert.deepEqual(events, []);
+  assert.doesNotMatch(JSON.stringify({ message, tools }), /Unknown private/);
+  assert.ok(events.includes('upstream_guidance_changed'));
 });
 
-test('unknown browser wording and unsupported versions pass through with content-free warnings', () => {
+test('unknown browser wording on any version is replaced with content-free warnings', () => {
   for (const version of ['0.1.3', undefined, 'unknown-private-version']) {
     const events = [];
     const policy = createPolicy(version, event => events.push(event), { reviewWorkflow: false, prWaiting: false });
@@ -261,16 +260,15 @@ test('unknown browser wording and unsupported versions pass through with content
       t3_code_orchestration_03: { kind: 'application', value: '### Visuals and preview\nChanged private browser marker' },
       t3_code_tools: { kind: 'application', value: '## T3 Code browser\nChanged private browser marker' },
     } } };
-    const original = structuredClone(message);
     policy.rewriteDeveloperContext(message);
-    assert.deepEqual(message, original);
+    assert.doesNotMatch(JSON.stringify(message), /Changed private/);
     assert.equal(policy.diagnostics().observations.browserRouting.unrecognized, 2);
     assert.ok(events.includes('unrecognized_browser_routing_guidance'));
     assert.ok(!events.join(' ').includes('private'));
   }
 });
 
-test('browser rewrites leave user input, unrelated context, tool results, and browser tool metadata untouched', () => {
+test('browser policy keeps data separate and withholds extra instructions', () => {
   const fixture = fixtures.at(-1);
   const policy = createPolicy('0.1.3');
   const browser = fixture.sections[2];
@@ -289,11 +287,14 @@ test('browser rewrites leave user input, unrelated context, tool results, and br
     policy.rewriteDeveloperContext(message);
     policy.rewriteToolsList(message);
   }
+  originals[0].params.additionalContext.t3_code_orchestration_04.value = '';
+  assert.match(messages[2].result.tools[0].description, /Open a shared preview/);
+  originals[2].result.tools[0].description = messages[2].result.tools[0].description;
   assert.deepEqual(messages, originals);
   assert.equal(policy.diagnostics().observations.browserRouting.unrecognized, 0);
 });
 
-test('changed PR wording and unsupported versions are preserved with fixed warnings', () => {
+test('changed PR wording on any version is replaced with fixed warnings', () => {
   for (const version of ['0.1.3', undefined, 'unknown-private-marker']) {
     const events = [];
     const policy = createPolicy(version, code => events.push(code), { reviewWorkflow: false, prWaiting: true });
@@ -301,16 +302,15 @@ test('changed PR wording and unsupported versions are preserved with fixed warni
       t3_code_runtime: { kind: 'application', value: '<pull_request_linking>Changed private PR marker</pull_request_linking>' },
     } } };
     const tools = { result: { tools: [{ name: 'watch_pull_request', description: 'Changed private PR marker' }] } };
-    const before = structuredClone({ message, tools });
     policy.rewriteDeveloperContext(message);
     policy.rewriteToolsList(tools);
-    assert.deepEqual({ message, tools }, before);
+    assert.doesNotMatch(JSON.stringify({ message, tools }), /Changed private/);
     assert.ok(events.includes('unrecognized_pr_wait_guidance'));
     assert.ok(!events.join(' ').includes('private'));
   }
 });
 
-test('nightly matches preserve changed surrounding PR rules and unknown browser sentences', () => {
+test('nightly policy replaces changed PR and browser guidance', () => {
   const fixture = fixtures.at(-1);
   const events = [];
   const policy = createPolicy(fixture.sourceVersion.slice(1), code => events.push(code), { reviewWorkflow: false });
@@ -320,9 +320,8 @@ test('nightly matches preserve changed surrounding PR rules and unknown browser 
     t3_code_orchestration_03: { kind: 'application', value: fixture.sections[2].replace(
       'including recording edits', 'including changed private browser behavior') },
   } } };
-  const original = structuredClone(message);
   policy.rewriteDeveloperContext(message);
-  assert.deepEqual(message, original);
+  assert.doesNotMatch(JSON.stringify(message), /private/i);
   assert.ok(events.includes('unrecognized_pr_wait_guidance'));
   assert.ok(events.includes('unrecognized_browser_routing_guidance'));
   assert.ok(!events.join(' ').includes('private'));

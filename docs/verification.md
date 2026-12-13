@@ -1,5 +1,28 @@
 # Verification
 
+## Local instruction approval policy
+
+The policy now selects local wording for identifiable T3 blocks and tool
+descriptions. Earlier entries below record results for previous versions.
+Their observations about passing unfamiliar wording through do not describe
+this policy.
+
+All 394 automated tests passed locally. Coverage includes changed and extra
+blocks, disabled overrides, unsupported versions, structured and JSON-text
+deferred search, and the independent upstream comparison. Tests also check
+that ambiguous provider boundaries retain user text and yield an unknown
+comparison.
+
+Isolated Codex 0.177.4 checks used a fake MCP server and a fake model. They
+covered the legacy capture and nightly 5611, including a 5611 run with all
+seven overrides off. Codex retained a new tool and its input schema without
+its upstream description. The diagnostic identified changed descriptions,
+and the next model request omitted an unreviewed instruction added during
+reinjection. Native Claude and Antigravity initialization checks also passed.
+
+These checks did not run the new policy in a live T3 session. Live verification
+is still required before release.
+
 ## Nightly 6106 guidance
 
 T3 `0.1.16-nightly.20261212.6106` changed the PR tool selection sentence.

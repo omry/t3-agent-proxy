@@ -6,7 +6,7 @@ import { createPolicy, PR_WAITING_GUIDANCE } from '../src/policy.mjs';
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/t3-pr-guidance-4928.json', import.meta.url)));
 const watchFixture = JSON.parse(readFileSync(new URL('./fixtures/t3-pr-watch-guidance-5191.json', import.meta.url)));
 const version = fixture.sourceVersion.slice(1);
-const runtime = `<runtime_info>private runtime marker</runtime_info>\n\n${fixture.pullRequestInstructions}`;
+const runtime = `<runtime_info>In case you\'re asked: you are running in T3 Code through the Codex harness, as model-1 with high reasoning effort. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code\'s files viewer.</runtime_info>\n\n${fixture.pullRequestInstructions}`;
 const makeMessage = (value = runtime) => ({ method: 'turn/start', params: { additionalContext: {
   t3_code_runtime: { kind: 'application', value },
   other: { kind: 'application', value },
@@ -30,7 +30,7 @@ for (const enabled of [false, true]) {
       assert.ok(output.includes('Use its request, polling, evidence, retry, recovery, and completion gates when applicable.'));
       assert.ok(output.includes('Use watch_pull_request as a fallback only after establishing that no workflow wait mechanism applies, then end the turn.'));
       assert.ok(output.includes('Watching for a later owner merge must not bypass CI/review qualification.'));
-      assert.ok(output.startsWith('<runtime_info>private runtime marker</runtime_info>'));
+      assert.ok(output.startsWith('<runtime_info>In case you\'re asked: you are running in T3 Code through the Codex harness, as model-1 with high reasoning effort. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code\'s files viewer.</runtime_info>'));
       const linking = fixture.pullRequestInstructions.split(' Call watch_pull_request')[0];
       assert.ok(output.includes(linking));
       const routing = fixture.pullRequestInstructions.split(' When pull_request_*')[1];
@@ -59,7 +59,7 @@ for (const enabled of [false, true]) {
   });
 }
 
-test('4928 PR waiting requires the complete observed block', () => {
+test('4928 changed PR block uses local policy', () => {
   for (const sentence of ['Links and watches persist across pushes.',
     'pull_request_create links for you.', 'If available, call link_issue']) {
     const events = [];
@@ -67,6 +67,7 @@ test('4928 PR waiting requires the complete observed block', () => {
     const message = makeMessage(runtime.replace(sentence, 'private changed instruction'));
     const before = structuredClone(message);
     policy.rewriteDeveloperContext(message);
+    before.params.additionalContext.t3_code_runtime.value = policy.rewriteContext('t3_code_runtime', runtime);
     assert.deepEqual(message, before);
     assert.ok(events.includes('unrecognized_pr_wait_guidance'));
     assert.ok(!events.join(' ').includes('private changed instruction'));
@@ -82,9 +83,8 @@ test('4928 PR waiting remains independent of other overrides and unsupported sta
       assert.equal(message.params.additionalContext.t3_code_runtime.value.includes(PR_WAITING_GUIDANCE), prWaiting);
     }
   const message = makeMessage();
-  const before = structuredClone(message);
   createPolicy('0.1.11').rewriteDeveloperContext(message);
-  assert.deepEqual(message, before);
+  assert.ok(message.params.additionalContext.t3_code_runtime.value.includes(PR_WAITING_GUIDANCE));
 });
 
 test('5191 watch rewrite removes the end-turn conflict and preserves notification behavior and schemas', () => {
@@ -107,7 +107,7 @@ test('5191 watch rewrite removes the end-turn conflict and preserves notificatio
   assert.equal(policy.diagnostics().observations.prWaiting.unrecognized, 0);
 });
 
-test('5191 watch rewrite preserves disabled, unsupported, unrelated and unrecognized descriptions', () => {
+test('5191 watch policy applies on drift and withholds unknown tool descriptions', () => {
   const changed = watchFixture.watch_pull_request.replace('The watch stays on:', 'The watch remains active:');
   for (const [version, overrides, name, description] of [
     [watchFixture.sourceVersion.slice(1), { prWaiting: false }, 'watch_pull_request', watchFixture.watch_pull_request],
@@ -119,8 +119,9 @@ test('5191 watch rewrite preserves disabled, unsupported, unrelated and unrecogn
     const message = { result: { tools: [{ name, description }] } };
     const before = structuredClone(message);
     policy.rewriteToolsList(message);
-    assert.deepEqual(message, before);
-    assert.equal(policy.diagnostics().observations.prWaiting.unrecognized,
-      description === changed || version === '0.1.12' ? 1 : 0);
+    if (overrides) assert.deepEqual(message, before);
+    else if (name === 'other_tool') assert.deepEqual(message.result.tools, [{ name }]);
+    else assert.match(message.result.tools[0].description, /when T3 owns the wait/);
+    assert.equal(policy.diagnostics().observations.prWaiting.unrecognized, description === changed ? 1 : 0);
   }
 });

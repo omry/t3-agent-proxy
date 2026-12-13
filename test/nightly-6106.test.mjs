@@ -35,16 +35,16 @@ for (const [adapter, makePolicy] of Object.entries(adapters)) {
     });
   }
 
-  test(`6106 ${adapter} preserves unfamiliar PR wording and requires both machine bullets`, () => {
+  test(`6106 ${adapter} replaces unfamiliar PR and machine rules`, () => {
     const policy = makePolicy({});
     for (const phrase of [routing, 'If available, call link_issue', 'Links and watches persist across pushes.']) {
       const changed = source.replace(phrase, 'changed rule');
-      assert.equal(policy.rewriteContext('t3_code_runtime', changed), changed);
+      assert.equal(policy.rewriteContext('t3_code_runtime', changed), policy.rewriteContext('t3_code_runtime', source));
     }
     const context = fixture.environmentContext;
     const key = 't3_code_orchestration_02';
     const changed = context.replace('Another machine:', 'Other machine:');
-    assert.equal(policy.rewriteContext(key, changed), changed);
+    assert.ok(policy.rewriteContext(key, changed).includes(ENVIRONMENT_ROUTING_GUIDANCE));
     assert.ok(policy.rewriteContext(key, context).includes(ENVIRONMENT_ROUTING_GUIDANCE));
   });
 }
