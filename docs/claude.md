@@ -31,6 +31,7 @@ launch. The configuration shape is:
 {
   "realClaude": "/absolute/path/to/claude",
   "requireCharts": true,
+  "requireIssueLinking": true,
   "overrides": {
     "reviewWorkflow": true,
     "prWaiting": true,
@@ -42,6 +43,9 @@ launch. The configuration shape is:
   }
 }
 ```
+
+Set `"requireIssueLinking": false` at the top level to make
+[issue linking](usage.md#issue-linking) optional. The default is `true`.
 
 Set the top-level `requireCharts` to `false` to make charts optional for trends
 and comparisons. Requested visuals keep their delivery instructions. The

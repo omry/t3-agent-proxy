@@ -131,7 +131,7 @@ export function proxyCheckResult(diagnostics, toolMetadata) {
       ? 'Use T3 environment tools only when the user explicitly requests a T3-linked environment or delegation through T3. Host, VM, load-balancer, service-endpoint, and repository references do not by themselves request environment linking. The t3_environment_link description must require an explicit request too.'
       : 'The proxy preserves T3 environment-routing guidance unchanged.',
     prToolRouting: diagnostics.overrides.prToolRouting
-      ? 'The workflow controls PR tools, including gh or cafe when selected. Otherwise prefer available T3 PR tools. Keep required PR and issue linking.'
+      ? 'The workflow controls PR tools, including gh or cafe when selected. Otherwise prefer available T3 PR tools. Keep required PR linking.'
       : 'The proxy preserves T3 PR-tool selection guidance unchanged.',
     deviceRouting: diagnostics.overrides.deviceRouting
       ? 'The workflow controls device tools and recovery. Otherwise use T3 device tools. Preserve pinned sessions and never reuse or close another session.'
@@ -179,6 +179,7 @@ export function proxyCheckResult(diagnostics, toolMetadata) {
       ? [`ℹ️ Guideline drift: ${drift.surfaces.join('; ')}. This is informational and does not by itself change PASS/FAIL/UNKNOWN.`]
       : []),
     `Require charts for trends and comparisons: ${diagnostics.requireCharts === false ? 'off' : 'on'}.`,
+    `Require issue linking: ${diagnostics.requireIssueLinking === false ? 'off' : 'on'}.`,
     `Review workflow override: ${diagnostics.overrides.reviewWorkflow ? 'enabled' : 'disabled'}. ${expected.reviewWorkflow}`,
     `PR-wait override: ${diagnostics.overrides.prWaiting ? 'enabled' : 'disabled'}. ${expected.prWaiting}`,
     `Browser-routing override: ${diagnostics.overrides.browserRouting ? 'enabled' : 'disabled'}. ${expected.browserRouting}`,

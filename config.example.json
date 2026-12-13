@@ -1,6 +1,7 @@
 {
   "realCodex": "/absolute/path/to/real/codex",
   "requireCharts": true,
+  "requireIssueLinking": true,
   "additionalWritableRoots": [],
   "overrides": {
     "reviewWorkflow": true,
