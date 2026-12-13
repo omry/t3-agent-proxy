@@ -1,7 +1,7 @@
 // Run the installed T3 Claude SDK against our wrapper and a fake CLI/MCP server.
 // No model request, real credential, or T3 backend is used by this smoke check.
 import assert from 'node:assert/strict';
-import { readFile, mkdtemp, rm } from 'node:fs/promises';
+import { readFile, mkdtemp, mkdir, rm, realpath } from 'node:fs/promises';
 import { once } from 'node:events';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
@@ -35,11 +35,13 @@ let session;
 const timer = setTimeout(() => { session?.close(); process.exitCode = 1; }, 15000);
 try {
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
+  const additionalDirectories = [path.join(root, 'extra root'), path.join(root, 'attachments')];
+  for (const dir of additionalDirectories) await mkdir(dir);
   session = query({ prompt: user, options: {
     pathToClaudeCodeExecutable: binary,
     env: { ...process.env, CLAUDE_CONFIG_DIR: root, T3_CLAUDE_PROXY_REAL_CLAUDE: fake,
       T3_CLAUDE_PROXY_CONFIG: path.join(root, 'config.json') },
-    cwd: root, settingSources: [], persistSession: false, settings: { disableAllHooks: true },
+    cwd: root, additionalDirectories, settingSources: [], persistSession: false, settings: { disableAllHooks: true },
     systemPrompt: { type: 'preset', preset: 'claude_code', append: fixture.appendSystemPromptWithDevices + suffix },
     mcpServers: { 't3-code': { type: 'http', url: `http://127.0.0.1:${server.address().port}/mcp`,
       headers: { Authorization: 'sdk-smoke-only' } } },
@@ -47,12 +49,15 @@ try {
   let result;
   for await (const message of session) if (message.type === 'result') result = JSON.parse(message.result);
   assert.ok(result, 'SDK result required');
+  assert.equal(result.cwd, await realpath(root));
+  assert.deepEqual(result.args.flatMap((arg, i) => arg === '--add-dir' ? [result.args[i + 1]] :
+    arg.startsWith('--add-dir=') ? [arg.slice('--add-dir='.length)] : []), additionalDirectories);
   assert.ok(result.initialize.appendSystemPrompt.includes(REVIEW_GUIDANCE));
   assert.doesNotMatch(result.initialize.appendSystemPrompt, /Unapproved launch suffix/);
   assert.doesNotMatch(result.initialize.appendSystemPrompt, /## T3 Code devices/);
   assert.deepEqual(result.message.message.content, [{ type: 'text', text: user }]);
   assert.ok(result.tools.result.tools[0].description.includes(DELEGATE_WAITING_GUIDANCE));
-  console.log('Claude SDK smoke passed: real SDK launch/initialize, shared prompt rewrites, launch suffix removal and user input preservation, and authenticated MCP metadata. Fake CLI; no live inference.');
+  console.log('Claude SDK smoke passed: working directory and extra paths, local instructions, launch suffix removal, user input and authenticated MCP metadata. Fake CLI; no live inference.');
 } finally {
   clearTimeout(timer);
   session?.close();

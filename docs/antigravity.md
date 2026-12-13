@@ -76,9 +76,23 @@ The wrapper compares the complete instruction block with reviewed snapshots,
 including mode-only snapshots. It preserves the user request, attachments
 and app context. Ordinary follow-up messages need no tags.
 
-Only a complete match selects mode and device guidance. A changed block gets
-local instructions without either, so the agent may miss a switch to Plan
-mode. The wrapper does not guess the mode from a heading. If the opening
+For each tagged instruction block, the wrapper checks the current thread's
+`interactionMode` with a read-only `orchestrator_capabilities` call. This
+requires a successful T3 session whose MCP endpoint and authorization match
+the launch environment. The wrapper uses stateless MCP 2026-07-28 and waits up
+to two seconds. It verifies the response ID and checks `parentThreadId`
+against `T3CODE_THREAD_ID`. It sends no prompt text and caches no mode.
+Ordinary follow-up messages do not trigger the lookup.
+
+The result describes the thread at lookup time. ACP supplies no matching
+T3 turn ID. If a reviewed block and the lookup disagree, the proxy keeps
+Plan mode and reports `acp_mode_conflict`. If the lookup fails, a complete
+reviewed block still selects its mode, including when browser access is off.
+If neither source supplies a mode, the wrapper reports `acp_mode_unavailable`
+and sends local instructions without a mode. In that case the agent can miss
+a switch to Plan. A successful lookup never approves changed wording.
+
+Only a complete reviewed block selects device guidance. If the opening
 instruction tag is present but the framing is malformed, the wrapper stops
 with an error before forwarding the message. The session PR-linking append
 and separate final runtime block are handled independently.

@@ -7,7 +7,7 @@ descriptions. Earlier entries below record results for previous versions.
 Their observations about passing unfamiliar wording through do not describe
 this policy.
 
-All 396 automated tests passed locally. Coverage includes changed and extra
+All 399 automated tests passed locally. Coverage includes changed and extra
 blocks, disabled overrides, unsupported versions, structured and JSON-text
 deferred search, and the independent upstream comparison. Tests verify that
 an extra instruction after the captured Claude append and a changed ACP mode
@@ -15,10 +15,19 @@ heading both trigger a changed comparison. Neither reaches the agent. The
 tests also check separate user messages, ACP mode-only snapshots and rejection
 of malformed ACP framing.
 
+Local MCP tests covered fresh mode lookups, JSON and streaming replies,
+wrong threads and request IDs, errors, timeouts and conflicts. Replaying
+the nightly 6106 ACP prompt generator covered all eight combinations of
+Plan or Default mode, browser access and device access. Each retained its
+mode. With a synthetic change to each block, simulated metadata restored
+the mode and the comparison still reported a change.
+
 Claude Agent SDK 0.3.321 launched the wrapper with a fake CLI and MCP server.
-The CLI received local instructions and the original user message. The extra
-launch text was absent. Native Claude and Antigravity 1.5.30 initialization
-checks passed without inference.
+The CLI received the working directory, both extra directory arguments,
+local instructions and the original user message. The extra launch text was
+absent. The nightly 6106 browser-only hook produced no device instructions.
+Native Claude and Antigravity 1.5.30 initialization checks passed without
+inference.
 
 Isolated Codex 0.177.4 checks used a fake MCP server and a fake model. They
 covered the legacy capture and nightly 5611, including a 5611 run with all

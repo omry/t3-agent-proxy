@@ -8,8 +8,12 @@ export function rewriteJsonBytes(bytes, rewrite) {
   let parsed;
   try { parsed = JSON.parse(bytes.toString('utf8')); } catch { return bytes; }
   const before = JSON.stringify(parsed);
-  const after = JSON.stringify(rewrite(parsed));
-  return before === after ? bytes : Buffer.from(after);
+  const encode = value => {
+    const after = JSON.stringify(value);
+    return before === after ? bytes : Buffer.from(after);
+  };
+  const updated = rewrite(parsed);
+  return updated instanceof Promise ? updated.then(encode) : encode(updated);
 }
 
 export class JsonLines extends Transform {
@@ -19,14 +23,17 @@ export class JsonLines extends Transform {
     this.maxBytes = maxBytes;
     this.pending = Buffer.alloc(0);
   }
-  _transform(chunk, _encoding, callback) {
+  async _transform(chunk, _encoding, callback) {
     try {
       this.pending = Buffer.concat([this.pending, chunk]);
       let index;
       while ((index = this.pending.indexOf(10)) !== -1) {
         if (index > this.maxBytes) throw new Error('frame_too_large');
         const frame = this.pending.subarray(0, index);
-        this.push(rewriteJsonBytes(frame, this.rewrite));
+        // A prompt may require a metadata lookup. Keep later frames behind
+        // it, including frames received in the same chunk.
+        const result = rewriteJsonBytes(frame, this.rewrite);
+        this.push(result instanceof Promise ? await result : result);
         this.push(Buffer.from('\n'));
         this.pending = this.pending.subarray(index + 1);
       }
@@ -34,9 +41,9 @@ export class JsonLines extends Transform {
       callback();
     } catch (error) { callback(error); }
   }
-  _flush(callback) {
+  async _flush(callback) {
     try {
-      if (this.pending.length) this.push(rewriteJsonBytes(this.pending, this.rewrite));
+      if (this.pending.length) this.push(await rewriteJsonBytes(this.pending, this.rewrite));
       callback();
     } catch (error) { callback(error); }
   }

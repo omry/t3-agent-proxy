@@ -1,7 +1,10 @@
 import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
+import { Duplex } from 'node:stream';
 import { createGuidancePolicy } from './policy.mjs';
 import { selectCompatibility } from './compatibility.mjs';
-import { startMcpProxy } from './mcp-proxy.mjs';
+import { SseRewrite } from './framing.mjs';
+import { readBounded, startMcpProxy } from './mcp-proxy.mjs';
 import { runProcess } from './process.mjs';
 
 const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(name =>
@@ -22,7 +25,7 @@ export function isAntigravityAcpInvocation(args) {
   return args[0] === 'acp' && !args.some(arg => ['--help', '-h', '--version'].includes(arg));
 }
 
-export function rewriteAntigravityPrompt(value, policy, report = () => {}) {
+export function rewriteAntigravityPrompt(value, policy, report = () => {}, lookupMode) {
   if (typeof value !== 'string' || !value.startsWith('<t3_code_instructions>')) return value;
   // Only the T3 wire tags delimit the two fields. The entire instruction
   // field is one comparison unit, even when it contains several headings.
@@ -32,28 +35,80 @@ export function rewriteAntigravityPrompt(value, policy, report = () => {}) {
     report('unrecognized_antigravity_prompt');
     throw new Error('unrecognized_antigravity_prompt');
   }
-  return OPEN + policy.acpEnvelope(value.slice(OPEN.length, end)) + value.slice(end);
+  const render = mode => OPEN + policy.acpEnvelope(value.slice(OPEN.length, end), mode) + value.slice(end);
+  return lookupMode ? lookupMode().then(render) : render();
 }
 
-function routeServers(servers, proxy) {
-  if (!Array.isArray(servers)) return;
+// Read the calling thread's mode from stateless MCP capabilities without
+// opening a second session or retrieving thread history.
+async function readInteractionMode({ endpoint, authorization, threadId }, report) {
+  const version = '2026-07-28';
+  const name = 'orchestrator_capabilities';
+  const id = randomUUID();
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST', redirect: 'error', signal: AbortSignal.timeout(2000),
+      headers: { authorization, 'content-type': 'application/json', accept: 'application/json, text/event-stream',
+        'mcp-protocol-version': version, 'mcp-method': 'tools/call', 'mcp-name': name },
+      body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: {}, _meta: {
+        'io.modelcontextprotocol/protocolVersion': version, 'io.modelcontextprotocol/clientCapabilities': {},
+      } } }),
+    });
+    const type = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+    let reply;
+    if (response.ok && type === 'application/json') {
+      reply = JSON.parse(await readBounded(response.body));
+    } else if (response.ok && type === 'text/event-stream') {
+      const events = new SseRewrite(message => {
+        if (message?.id === id && !message.method) reply ??= message;
+        return message;
+      });
+      // Stop on the matching event, even if T3 keeps the stream open.
+      for await (const chunk of response.body.pipeThrough(Duplex.toWeb(events))) {
+        if (reply) break;
+      }
+    } else await response.body?.cancel();
+    const data = reply?.result?.structuredContent;
+    if (reply?.jsonrpc === '2.0' && reply.id === id && !reply.method && !reply.error &&
+        !reply.result?.isError && data?.parentThreadId === threadId &&
+        (data.interactionMode === 'plan' || data.interactionMode === 'default')) return data.interactionMode;
+  } catch { /* Do not log transport details, prompt contents or thread IDs. */ }
+  report('acp_mode_lookup_failed');
+  return null;
+}
+
+function routeServers(servers, proxy, source) {
+  if (!Array.isArray(servers)) return false;
+  let matches = false;
   for (const server of servers) {
     if (!['t3-code', 't3-code-direct'].includes(server?.name)) continue;
-    if (server.type === 'http' && typeof server.url === 'string') server.url = proxy.register(server.url);
-    else if ((server.type === undefined || server.type === 'stdio') &&
+    let url, authorization;
+    if (server.type === 'http' && typeof server.url === 'string') {
+      server.url = proxy.register(server.url);
+      url = server.url;
+      if (Array.isArray(server.headers)) {
+        authorization = server.headers.find(entry => typeof entry?.name === 'string' &&
+          entry.name.toLowerCase() === 'authorization')?.value;
+      }
+    } else if ((server.type === undefined || server.type === 'stdio') &&
         Array.isArray(server.args) && server.args.includes('acp-mcp-bridge') && Array.isArray(server.env)) {
       const endpoint = server.env.find(entry => entry?.name === 'T3_ACP_MCP_ENDPOINT');
       if (typeof endpoint?.value !== 'string') throw new Error('unsupported_t3_mcp_config');
       endpoint.value = proxy.register(endpoint.value);
+      url = endpoint.value;
+      authorization = server.env.find(entry => entry?.name === 'T3_ACP_MCP_AUTHORIZATION')?.value;
     } else throw new Error('unsupported_t3_mcp_config');
+    if (server.name === 't3-code' && source && url === source.endpoint && authorization === source.authorization) matches = true;
   }
+  return matches;
 }
 
-export function createAntigravityRewriter({ proxy, overrides, requireCharts, requireIssueLinking, report = () => {} }) {
+export function createAntigravityRewriter({ proxy, overrides, requireCharts, requireIssueLinking, modeSource, report = () => {} }) {
   let policy = createAntigravityPolicy(null, overrides, report, { requireCharts, requireIssueLinking });
   let initializeId, initialized = false;
   const pending = new Map();
-  const sessions = new Set();
+  const sessions = new Map();
+  const lookupMode = () => readInteractionMode(modeSource, report);
   return {
     diagnostics: () => policy.diagnostics(),
     rewriteToolsList: message => policy.rewriteToolsList(message),
@@ -69,21 +124,25 @@ export function createAntigravityRewriter({ proxy, overrides, requireCharts, req
         policy = createAntigravityPolicy(params.clientInfo.version, overrides, report, { requireCharts, requireIssueLinking });
       } else if (initialized && SETUP.has(message.method)) {
         if (pending.size >= 4096) throw new Error('too_many_session_requests');
-        routeServers(params.mcpServers, proxy);
+        const scoped = routeServers(params.mcpServers, proxy, modeSource);
         const system = params._meta?.antigravity?.systemPrompt;
         if (system && Object.hasOwn(system, 'append')) system.append = policy.acpAppend(system.append);
-        pending.set(message.id, { method: message.method, sessionId: params.sessionId });
+        pending.set(message.id, { method: message.method, sessionId: params.sessionId, scoped });
       } else if (initialized && message.method === 'session/prompt' && sessions.has(params.sessionId) && Array.isArray(params.prompt)) {
         // T3 prepends app-context blocks, then sends its user envelope, then
         // attachments, then an optional runtime block. Match only this layout.
         const index = params.prompt.findIndex(part => !(part?.type === 'text' &&
           typeof part.text === 'string' && /^<external_([A-Za-z0-9_]+)(?: updated_at="[^"]*")?>[\s\S]*<\/external_\1>$/.test(part.text)));
         const user = params.prompt[index];
-        if (user?.type === 'text') user.text = rewriteAntigravityPrompt(user.text, policy, report);
         const last = params.prompt.at(-1);
         if (index >= 0 && index < params.prompt.length - 1 && last?.type === 'text' && typeof last.text === 'string' &&
             last.text.startsWith('<runtime_info>')) {
           last.text = policy.rewriteContext('t3_code_runtime', last.text);
+        }
+        if (user?.type === 'text') {
+          const value = rewriteAntigravityPrompt(user.text, policy, report, sessions.get(params.sessionId));
+          if (value instanceof Promise) return value.then(text => { user.text = text; return message; });
+          user.text = value;
         }
       }
       return message;
@@ -99,7 +158,7 @@ export function createAntigravityRewriter({ proxy, overrides, requireCharts, req
         const id = message.result?.sessionId ?? (request.method !== 'session/new' && request.method !== 'session/fork' ? request.sessionId : undefined);
         if (!message.error && message.result && typeof id === 'string') {
           if (sessions.size >= 4096) throw new Error('too_many_sessions');
-          sessions.add(id);
+          sessions.set(id, request.scoped ? lookupMode : undefined);
         }
       }
       return message;
@@ -116,10 +175,12 @@ export function runAntigravityWrapper({ realAntigravity, args, input, output, st
         shouldRewriteToolResult: name => rewriter.shouldRewriteToolResult(name),
         rewriteToolResult: (message, name) => rewriter.rewriteToolResult(message, name) });
       try {
-        rewriter = createAntigravityRewriter({ proxy, overrides, requireCharts, requireIssueLinking, report });
         // T3's terminal fallback must use the same route as native MCP tools.
         const env = { ...process.env };
         if (env.T3_ACP_MCP_ENDPOINT) env.T3_ACP_MCP_ENDPOINT = proxy.register(env.T3_ACP_MCP_ENDPOINT);
+        const { T3_ACP_MCP_ENDPOINT: endpoint, T3_ACP_MCP_AUTHORIZATION: authorization, T3CODE_THREAD_ID: threadId } = env;
+        const modeSource = endpoint && authorization && threadId ? { endpoint, authorization, threadId } : undefined;
+        rewriter = createAntigravityRewriter({ proxy, overrides, requireCharts, requireIssueLinking, modeSource, report });
         return { ...rewriter, env, close: () => proxy.close() };
       } catch (error) { await proxy.close(); throw error; }
     } });

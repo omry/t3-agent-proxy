@@ -63,8 +63,10 @@ API, CLI, or connector is the better interface.
 
 The policy also applies to unsupported versions. Claude's SDK combines T3
 instructions, workspace details and custom launch text in one append field.
-The proxy replaces the entire field, so those workspace details and custom
-appends are lost. Separate user messages stay intact. See
+The proxy replaces the entire field. Custom appends and the embedded folder
+list are lost. The working directory, separate directory arguments and user
+messages stay intact. Antigravity checks the calling thread's interaction
+mode through MCP when T3 supplies a scoped connection. See
 [instruction review](docs/usage.md#instruction-review) for provider limits.
 The live diagnostic requires inspection of the actual context.
 

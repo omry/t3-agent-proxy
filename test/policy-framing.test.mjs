@@ -123,6 +123,20 @@ test('NDJSON: byte-transparent unknown JSON, malformed data, CRLF and unterminat
   assert.ok(result.toString().includes(REVIEW_GUIDANCE));
 });
 
+test('NDJSON waits for asynchronous rewrites in input order including the final partial line', async () => {
+  const visited = [];
+  const transform = new JsonLines(async message => {
+    if (message.id === 1) await new Promise(resolve => setImmediate(resolve));
+    visited.push(message.id);
+    if (message.id !== 2) message.done = true;
+    return message;
+  });
+  const result = await collect(transform, [Buffer.from('{"id":1}\n { "id": 2 }\n{"id":3}')]);
+  assert.deepEqual(visited, [1, 2, 3]);
+  assert.equal(result.toString(), '{"id":1,"done":true}\n { "id": 2 }\n{"id":3,"done":true}');
+  await assert.rejects(collect(new JsonLines(async () => { throw new Error('failed'); }), [Buffer.from('{}\n')]), /failed/);
+});
+
 test('frame limit fails explicitly instead of silently losing data', async () => {
   await assert.rejects(collect(new JsonLines(x => x, 4), [Buffer.from('12345')]), /frame_too_large/);
 });

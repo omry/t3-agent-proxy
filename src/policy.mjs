@@ -185,39 +185,61 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
     return '';
   }
 
-  function claudeAppend(input, devices) {
-    const parts = claudeInstructions(devices);
-    const output = render(parts, choices);
-    const matches = input === render(claudeInstructions(devices, true), {}) || input === render(parts, {});
-    observe('claudeAppend', matches ? 'unchanged' :
-      typeof input !== 'string' || input === output ? 'unknown' : 'changed');
-    return output;
-  }
-
-  function acpEnvelope(input) {
-    // Without T3 MCP, the entire field can be just the mode instruction.
-    for (const snapshot of [fixed.acpPlan, fixed.acpDefault]) {
-      if (input === snapshot) {
-        observe('acpEnvelope', 'unchanged');
-        return snapshot;
-      }
-    }
-    for (const mode of ['Plan', 'Default']) for (const devices of [false, true]) {
-      const parts = acpInstructions(mode, devices);
+  function claudeAppend(input) {
+    for (const devices of [false, true]) {
+      const parts = claudeInstructions(devices);
       const output = render(parts, choices);
-      if (input === render(acpInstructions(mode, devices, true), {}) || input === render(parts, {})) {
-        observe('acpEnvelope', 'unchanged');
+      if (input === render(claudeInstructions(devices, true), {}) || input === render(parts, {})) {
+        observe('claudeAppend', 'unchanged');
         return output;
       }
       if (input === output) {
-        unknown('acpEnvelope');
+        unknown('claudeAppend');
         return output;
       }
     }
+    observe('claudeAppend', typeof input === 'string' ? 'changed' : 'unknown');
+    return render(claudeInstructions(false), choices);
+  }
+
+  function claudeHook(input) {
+    // The callback can contain browser guidance, device guidance, or both.
+    // Only the complete reviewed device callback has a local replacement.
+    if (catalog.get('claudeDevices').byText.has(input.replaceAll('\r\n', '\n'))) {
+      return select('claudeDevices', input, 'claudeHook');
+    }
+    observe('claudeHook', 'changed');
+    return '';
+  }
+
+  function acpEnvelope(input, interactionMode) {
+    const current = interactionMode === 'plan' ? 'Plan' : interactionMode === 'default' ? 'Default' : null;
+    // A thread setting can change while a turn is in flight. A conflicting
+    // lookup must never relax a reviewed Plan instruction for that turn.
+    const modeFor = captured => {
+      if (!current || current === captured) return captured;
+      report('acp_mode_conflict');
+      return 'Plan';
+    };
+    // Without T3 MCP, the entire field can be just the mode instruction.
+    if (input === fixed.acpPlan || input === fixed.acpDefault) {
+      observe('acpEnvelope', 'unchanged');
+      return modeFor(input === fixed.acpPlan ? 'Plan' : 'Default') === 'Plan' ? fixed.acpPlan : fixed.acpDefault;
+    }
+    for (const mode of ['Plan', 'Default']) {
+      for (const browser of [true, false]) for (const devices of [false, true]) {
+        const parts = acpInstructions(mode, { browser, devices });
+        const matched = input === render(parts, {}) ||
+          input === render(acpInstructions(mode, { browser, devices, captured: true }), {});
+        if (matched || input === render(parts, choices)) {
+          observe('acpEnvelope', matched ? 'unchanged' : 'unknown');
+          return render(acpInstructions(modeFor(mode), { browser, devices }), choices);
+        }
+      }
+    }
     observe('acpEnvelope', 'changed');
-    // No reviewed mode or device capability can be established from this
-    // block. Do not infer either one from a heading.
-    return render(acpInstructions(null, false), choices);
+    if (!current) report('acp_mode_unavailable');
+    return render(acpInstructions(current), choices);
   }
 
   function describe(tool) {
@@ -282,7 +304,7 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
   else report(`t3_fixset_${compatibility.fixSet}`);
   return {
     ...compatibility, rewriteContext, claudeAppend, acpEnvelope, unknown,
-    claudeDeviceHook: input => select('claudeDevices', input),
+    claudeHook,
     acpAppend: input => select('pr', typeof input === 'string' ? input : '', 'acpAppend'),
     rewriteDeveloperContext: message => rewriteDeveloperContext(message, rewriteContext),
     rewriteToolsList: message => {

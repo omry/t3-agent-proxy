@@ -75,7 +75,7 @@ The captured T3 nightly `0.1.14-nightly.20261202.5611` uses Claude Agent SDK
 `0.3.321`. The SDK launches the CLI with stream-json input/output. It sends its
 system-prompt append in an `initialize` control request and HTTP MCP endpoints
 through `--mcp-config`. The wrapper also handles `mcp_set_servers` reconnections
-and correlated `SubagentStart` device guidance returned by T3's hook callback.
+and correlated `SubagentStart` guidance returned by T3's hook callback.
 Normal CLI invocations, version probes, user messages and separately supplied
 system prompts pass through.
 
@@ -83,9 +83,18 @@ The proxy compares the complete `appendSystemPrompt` field with reviewed
 snapshots and replaces it with local instructions. T3 gives custom launch
 appends and workspace details in this field no separate author markers.
 Both are omitted, and either can cause a changed comparison. Send essential
-custom instructions in a separate user message. The wrapper uses the SDK's
-`SubagentStart` callback registration to select device guidance and replaces
-the corresponding hook's additional context with local wording.
+custom instructions in a separate user message.
+
+The wrapper preserves the SDK working directory and each `--add-dir`
+argument. These paths may include attachments and manually added directories.
+Folders inside the workspace root may be absent. The proxy does not use the
+arguments to reconstruct a project folder list.
+
+T3 can register `SubagentStart` for browser access alone. Registration only
+identifies which callbacks belong to the hook. The proxy supplies local
+device guidance only for a complete reviewed match in the append or callback.
+It omits device guidance from unfamiliar appends and clears unfamiliar hook
+context, including unreviewed combinations of browser and device instructions.
 
 The SDK does not supply T3's version on this boundary. Claude diagnostics report
 the version as unknown and compatibility as guarded by captured guidance.

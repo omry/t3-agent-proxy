@@ -121,10 +121,11 @@ authorship from headings or sentences. An unknown comparison means the proxy
 lacks evidence to compare the input. It never authorizes upstream wording.
 
 [Claude](claude.md) replaces the entire SDK append, including custom launch
-text and workspace details mixed into it. Separate user messages and system
-prompts stay intact. [Antigravity](antigravity.md) keeps the tagged user
-request separate. If the instruction block changes, the proxy cannot verify
-the interaction mode or device availability from that block.
+text and workspace details mixed into it. Separate user messages, system
+prompts and directory arguments stay intact. [Antigravity](antigravity.md)
+keeps the tagged user request separate and checks the calling thread's
+interaction mode through MCP. This lookup can recover Plan mode when T3
+changes the instruction block. It does not establish device availability.
 
 ### Issue linking
 
