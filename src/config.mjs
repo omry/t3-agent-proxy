@@ -81,9 +81,10 @@ export function normalizeConfig(config = {}, provider = 'codex') {
   if (!key) throw new Error('unsupported_proxy_provider');
   const executable = config[key];
   if (typeof executable !== 'string' || !path.isAbsolute(executable)) throw new Error(`absolute_real_${provider}_required`);
-  const { requireCharts = true } = config;
+  const { requireCharts = true, requireIssueLinking = true } = config;
   if (typeof requireCharts !== 'boolean') throw new Error('invalid_require_charts');
-  const settings = { [key]: executable, requireCharts, overrides: resolveOverrides(config.overrides) };
+  if (typeof requireIssueLinking !== 'boolean') throw new Error('invalid_require_issue_linking');
+  const settings = { [key]: executable, requireCharts, requireIssueLinking, overrides: resolveOverrides(config.overrides) };
   if (provider !== 'codex') {
     if (config.additionalWritableRoots?.length) throw new Error(`${provider}_writable_roots_unsupported`);
     return settings;

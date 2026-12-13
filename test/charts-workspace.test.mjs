@@ -19,7 +19,7 @@ const neutral = workspace.replace(workspaceDirective,
   "This project spans several folders. Follow each repository's version-control instructions. When committing, commit separately in each repository.");
 const optional = visuals.replace('Answer data with a trend or comparison with a chart and show', 'Show');
 const orchestration = 't3_code_orchestration_03';
-const policy = (requireCharts, browserRouting = false) => createPolicy(version, undefined, { browserRouting }, requireCharts);
+const policy = (requireCharts, browserRouting = false) => createPolicy(version, undefined, { browserRouting }, { requireCharts });
 
 test('chart setting defaults on and accepts only booleans for each adapter', () => {
   for (const [provider, { key }] of Object.entries(PROVIDERS)) {
@@ -94,7 +94,7 @@ test('unknown wording, misplaced guidance and unsupported versions pass through'
   assert.equal(p.rewriteContext(orchestration, changed), changed);
   assert.equal(p.rewriteContext(orchestration, workspace), workspace);
   assert.equal(p.rewriteContext('t3_code_runtime', visuals), visuals);
-  const unsupported = createPolicy('0.1.16', undefined, {}, false);
+  const unsupported = createPolicy('0.1.16', undefined, {}, { requireCharts: false });
   assert.equal(unsupported.rewriteContext(orchestration, visuals), visuals);
   assert.equal(unsupported.rewriteContext('t3_code_workspace', workspace), workspace);
 });
@@ -103,7 +103,7 @@ test('Claude changes only T3 runtime and orchestration, preserving appended user
   const { appendSystemPrompt } = capture('claude-guidance-5611');
   const suffix = '\n\n' + visuals + '\n' + workspace;
   const input = appendSystemPrompt.replace('\n\n## T3 Code orchestration', '\n\n' + workspace + '\n\n## T3 Code orchestration');
-  const result = rewriteClaudeAppend(input + suffix, createClaudePolicy({}, undefined, false));
+  const result = rewriteClaudeAppend(input + suffix, createClaudePolicy({}, undefined, { requireCharts: false }));
   assert.ok(result.endsWith(suffix));
   const trusted = result.slice(0, -suffix.length);
   assert.ok(trusted.includes(neutral));

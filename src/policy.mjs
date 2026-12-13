@@ -214,9 +214,11 @@ const originalPrToolRoutings = [
   'For PRs and their checks, prefer pull_request_* tools, ci_logs and ci_rerun over forge CLIs; if the user asks for a CLI, use it. pull_request_create links for you.',
   'When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.',
 ];
+const issueLinkingLine = '\nIf available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.';
+const linkIssueDescription = 'Link an issue to a thread so T3 Code shows it beside the thread.';
 const withPrRouting = routing => prBlocks4580.map(text => text.replace(
   '\n</pull_request_linking>',
-  ` ${routing}\nIf available, call link_issue for each issue you take on or file, even via CLI; skip issues you only read.\n</pull_request_linking>`));
+  ` ${routing}${issueLinkingLine}\n</pull_request_linking>`));
 const workflowPrBlocks = withPrRouting(PR_TOOL_ROUTING_GUIDANCE);
 const prToolRoutingRules = { runtime: [] };
 for (const routing of originalPrToolRoutings) {
@@ -225,6 +227,13 @@ for (const routing of originalPrToolRoutings) {
   prToolRoutingRules.runtime.push(...blocks.map((text, i) => [text, workflowPrBlocks[i]]));
 }
 prWaitingRules.current.runtime.push(workflowPrBlocks);
+// Remove the line only from complete known blocks. Match PR rules against
+// that same form so they also work when T3 reinjects a previous result.
+const withoutIssueLine = block => block.replace(issueLinkingLine, '');
+const optionalIssueLinking = prWaitingRules.current.runtime.flat()
+  .filter(block => block.includes(issueLinkingLine))
+  .map(block => [block, withoutIssueLine(block)]);
+const withoutIssueRule = rules => ({ ...rules, runtime: rules.runtime.map(pair => pair.map(withoutIssueLine)) });
 
 function rewriteGuidance(text, scope, rules, report, feature) {
   if (typeof text !== 'string') return text;
@@ -274,13 +283,14 @@ function rewriteToolsList(message, rewriteTool) {
   return message;
 }
 
-export function createPolicy(version, report = () => {}, overrides, requireCharts) {
-  return createGuidancePolicy({ ...selectCompatibility(version), t3Version: version, requireCharts }, report, overrides);
+export function createPolicy(version, report = () => {}, overrides, { requireCharts, requireIssueLinking } = {}) {
+  return createGuidancePolicy({ ...selectCompatibility(version), t3Version: version, requireCharts, requireIssueLinking }, report, overrides);
 }
 
 // Transport adapters supply compatibility evidence; substitutions stay shared.
-export function createGuidancePolicy({ t3Version: version, requireCharts = true, ...compatibility }, report = () => {}, overrides) {
+export function createGuidancePolicy({ t3Version: version, requireCharts = true, requireIssueLinking = true, ...compatibility }, report = () => {}, overrides) {
   const settings = resolveOverrides(overrides);
+  const omitIssueRequirement = !requireIssueLinking && compatibility.fixSet === 'current';
   const rules = compatibility.fixSet === 'legacy' ? legacyRules : compatibility.fixSet === 'current' ? currentRules : {};
   const featureRules = { reviewWorkflow: rules, prWaiting: prWaitingRules[compatibility.fixSet] ?? {},
     browserRouting: browserRoutingRules[compatibility.fixSet] ?? {},
@@ -288,6 +298,10 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
     prToolRouting: compatibility.fixSet === 'current' ? prToolRoutingRules : {},
     deviceRouting: compatibility.fixSet === 'current' ? routingRules.deviceRouting : {},
     sudoAuthentication: compatibility.fixSet === 'current' ? sudoAuthenticationRules : {} };
+  if (omitIssueRequirement) {
+    featureRules.prWaiting = withoutIssueRule(featureRules.prWaiting);
+    featureRules.prToolRouting = withoutIssueRule(featureRules.prToolRouting);
+  }
   const observations = {
     reviewWorkflow: { rewrites: 0, unrecognized: 0 },
     prWaiting: { rewrites: 0, unrecognized: 0 },
@@ -361,6 +375,9 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
       }
     }
     if (key === 't3_code_runtime') {
+      if (omitIssueRequirement && typeof value === 'string' && value.includes(issueLinkingLine)) {
+        for (const [before, after] of optionalIssueLinking) value = value.replaceAll(before, after);
+      }
       if (settings.prWaiting) value = apply(value, 'runtime', 'prWaiting');
       if (settings.prToolRouting && compatibility.fixSet === 'current' && typeof value === 'string' &&
           /pull_request_\* tools|workflow for PR tools/.test(value)) value = apply(value, 'runtime', 'prToolRouting');
@@ -368,6 +385,8 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
     return value;
   };
   const rewriteTool = (name, text) => {
+    if (omitIssueRequirement && name === 'link_issue' &&
+        text === linkIssueDescription + ' Link every issue you work on or file.') return linkIssueDescription;
     const feature = name === 't3_environment_link' ? 'environmentRouting'
       : ['device_open', 'device_screenshot'].includes(name) ? 'deviceRouting' : null;
     if (feature && settings[feature] && compatibility.fixSet === 'current') {
@@ -432,6 +451,7 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
       t3Version: compatibility.fixSet ? version : null,
       ...compatibility,
       requireCharts,
+      requireIssueLinking,
       overrides: { ...settings },
       observations: structuredClone(observations),
       observationScope: 'wrapper process, possibly including other threads; not proof of the current model context',

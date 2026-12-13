@@ -30,6 +30,9 @@ The same seven guidance switches apply as for the other providers. Additional
 Codex writable roots are not supported. T3 and Antigravity retain control of
 permission modes and authentication.
 
+Set `"requireIssueLinking": false` at the top level to make
+[issue linking](usage.md#issue-linking) optional. The default is `true`.
+
 The top-level boolean `requireCharts` defaults to `true`. Set it to `false`
 to make charts optional for trends and comparisons. Explicit visual requests
 still apply. The proxy preserves workspace metadata and directs the agent to

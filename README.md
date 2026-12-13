@@ -37,6 +37,9 @@ API, CLI, or connector is the better interface.
   tool choice, environment linking, and browser versus API/CLI selection.
 - Removes T3's sudo-password collection requirement and command recipe without
   adding an administrator-authentication policy.
+- Set `"requireIssueLinking": false` in a provider configuration to remove
+  T3's automatic issue-linking requirement. Explicit links remain available.
+  PR linking is unchanged.
 - Keeps T3's chart requirement by default. Set `"requireCharts": false` at
   the top level of the provider configuration to make charts optional for
   trends and comparisons. Explicit visual requests keep their delivery rules.

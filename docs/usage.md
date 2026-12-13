@@ -50,7 +50,7 @@ permissions. The normal app-server process never exposes this page.
    send `proxy-check`.
 
 Existing conversations use the wrapper when resumed after the restart. A new
-conversation is not required. Changes to `requireCharts`, overrides and writable
+conversation is not required. Changes to `requireCharts`, `requireIssueLinking`, overrides and writable
 roots reload for later turns. Changes to `realCodex` require another T3 restart.
 
 ## Configuration file
@@ -61,6 +61,7 @@ The setup page edits a file with this shape:
 {
   "realCodex": "/absolute/path/to/codex",
   "requireCharts": true,
+  "requireIssueLinking": true,
   "additionalWritableRoots": [],
   "overrides": {
     "reviewWorkflow": true,
@@ -85,6 +86,19 @@ The seven override switches are independent. `proxy-check` reports ten
 compatibility checks: four use `reviewWorkflow`; the other six use `prWaiting`,
 `browserRouting`, `environmentRouting`, `prToolRouting`, `deviceRouting`, and
 `sudoAuthentication` each.
+
+### Issue linking
+
+The top-level boolean `requireIssueLinking` defaults to `true`. Set it to
+`false` or clear **Require linking issues you work on or file in T3** in
+the setup page to remove the requirement from recognized T3 runtime instructions
+and the `link_issue` tool description. The tool remains available for explicit
+requests. This setting leaves issue creation, existing links, PR linking,
+PR waits and PR tool selection unchanged.
+
+The proxy preserves unfamiliar wording. After changing the setting, check
+the runtime instructions and the tool description in a fresh session if
+the client still has an earlier tool list.
 
 ### Charts and multi-folder workspaces
 
@@ -275,7 +289,7 @@ and non-boolean values are rejected. Legacy unrelated top-level properties
 remain ignored. The executable environment override does not override these flags.
 
 The proxy watches its configuration while the app-server runs. Valid changes to
-`requireCharts`, overrides and writable roots apply to subsequent turns. A malformed edit keeps
+`requireCharts`, `requireIssueLinking`, overrides and writable roots apply to subsequent turns. A malformed edit keeps
 the last valid configuration. Changes to `realCodex` require a T3 restart
 because the Codex child is already running. Neither disabling a fix nor
 restarting erases older instructions already retained in conversation history.
