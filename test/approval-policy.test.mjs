@@ -48,6 +48,23 @@ test('known tools receive local descriptions and schemas retain structure withou
   }
 });
 
+test('local tool descriptions explain scheduling, settling and T3 sidebar layout', () => {
+  assert.match(descriptions.delete_scheduled_task, /A run already in progress may continue/);
+  assert.doesNotMatch(descriptions.delete_scheduled_task, /stop it immediately/);
+  assert.match(descriptions.t3_thread_organize, /current thread takes effect at turn end/);
+  assert.match(descriptions.t3_thread_organize, /failed turn or a queued message keeps it active/);
+  assert.match(descriptions.t3_theme_read, /layout of thread rows in the sidebar/);
+  assert.match(descriptions.t3_theme_set, /T3 Code's theme.*sidebar.*`sidebarRowLayout` when the user asks/);
+});
+
+test('Antigravity receives neutral background wait guidance even if upstream suggests needsUserAction', () => {
+  const policy = createAntigravityPolicy(acp.sourceVersion);
+  const wait = { name: 't3_background_wait', description: 'Set needsUserAction: true when waiting for sign-in.' };
+  policy.rewriteToolsList({ result: { tools: [wait] } });
+  assert.equal(wait.description, 'Mark background commands or monitors this session is waiting for.');
+  assert.doesNotMatch(policy.acpEnvelope('upstream guidance', 'default'), /needsUserAction/);
+});
+
 test('tool titles are withheld and observed with one fixed unknown surface', () => {
   for (const policy of [createPolicy('0.1.3'), createClaudePolicy(), createAntigravityPolicy(acp.sourceVersion)]) {
     const known = { name: 'create_issue', title: 'private tool title',

@@ -27,7 +27,10 @@ for (const devices of [false, true]) test(`Claude replaces the entire SDK append
   const result = rewriteClaudeAppend(original, policy);
   assert.equal(policy.diagnostics().upstreamGuidance.claudeAppend, 'unchanged');
   for (const required of [REVIEW_GUIDANCE, DELEGATE_WAITING_GUIDANCE, BROWSER_ROUTING_GUIDANCE, PR_WAITING_GUIDANCE,
-    fixture.background, fixture.sendToUser]) assert.ok(result.includes(required), required);
+    fixture.sendToUser]) assert.ok(result.includes(required), required);
+  assert.match(result, /call `t3_background_wait` with `taskIds: \["<id>"\]` before ending your turn/);
+  assert.match(result, /If only the user can unblock it, for example by signing in, add `needsUserAction: true`/);
+  assert.match(result, /Do not mark work you leave running, or PRs\. Load deferred tools with ToolSearch first\./);
   assert.doesNotMatch(result, /sudo -S|sudo password|These rules override memory/);
   assert.ok(result.includes(CLAUDE_DEVICE_TOOL_SEARCH));
   assert.match(result, /only if the corresponding T3 tools are available/);
