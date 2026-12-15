@@ -9,7 +9,9 @@ import { once } from 'node:events';
 import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
+import { STANDARD_WAITING_NEXT } from '../src/instructions.mjs';
 import { BROWSER_ROUTING_GUIDANCE, ENVIRONMENT_ROUTING_GUIDANCE, PR_WAITING_GUIDANCE, PR_TOOL_ROUTING_GUIDANCE, REVIEW_GUIDANCE, REVIEW_FIXER_GUIDANCE, DELEGATE_WAITING_GUIDANCE, WORKFLOW_WAITING_NEXT } from '../src/policy.mjs';
+import expectedDescriptions from '../test/fixtures/proxy-tool-descriptions.json' with { type: 'json' };
 import { resolveOverrides } from '../src/config.mjs';
 import { PROXY_CHECK_REQUEST_GUIDANCE } from '../src/diagnostics.mjs';
 
@@ -24,13 +26,26 @@ const fixture = JSON.parse(await readFile(process.argv[3] ? path.resolve(process
 const delegateWaitFixture = JSON.parse(await readFile(new URL('../test/fixtures/t3-delegate-wait-guidance-4580.json', import.meta.url), 'utf8'));
 const waitingFixture = JSON.parse(await readFile(new URL('../test/fixtures/t3-wait-conflicts.json', import.meta.url), 'utf8'));
 const originalNext = waitingFixture.tools[0].outputSchema.properties.next.const;
+const smokeSchemaMarker = { type: 'integer', const: 80808 };
 const fakeTask = { taskId: 'isolated-task', childThreadId: null, status: 'starting', waitTimedOut: true, next: originalNext };
 const t3Version = process.argv[4] ?? fixture.sourceVersion.replace(/^v/, '');
 const sections = fixture.sections ?? [fixture.context];
-const environmentBullets = sections.flatMap(section => section.split('\n'))
-  .filter(line => /^- (Another machine:|A machine the user names that is not linked|Unlinked \()/.test(line));
-const hasPageCondition = sections.some(section => section.includes('names a page or tab'));
+const reference = JSON.parse(await readFile(new URL('../test/fixtures/t3-guidance-5611.json', import.meta.url)));
 const overrides = resolveOverrides(process.argv[5] ? JSON.parse(process.argv[5]) : undefined);
+function textContent(value) {
+  if (typeof value === 'string') {
+    try {
+      const parsed = JSON.parse(value);
+      if (typeof parsed === 'string') return parsed === value ? value : textContent(parsed);
+      if (Array.isArray(parsed) || (parsed && typeof parsed === 'object')) return textContent(parsed);
+    } catch {}
+    return value;
+  }
+  if (Array.isArray(value)) return value.map(textContent).join('\n');
+  if (value && typeof value === 'object') return Object.values(value).map(textContent).join('\n');
+  return '';
+}
+
 let child;
 let childExit;
 const methods = [];
@@ -94,7 +109,11 @@ const server = http.createServer(async (request, response) => {
   if (message.method === 'initialize') return reply({ protocolVersion: '2025-06-18', capabilities: { tools: {} }, serverInfo: { name: 'isolated-fake-t3', version: '1' } });
   if (message.method === 'tools/list') return reply({ tools: [
     { name: 'delegate_task', description: fixture.delegate_task, inputSchema: { type: 'object', properties: {} },
-      outputSchema: { ...waitingFixture.tools[0].outputSchema, $comment: 'Isolated waiting schema evidence.' } },
+      outputSchema: {
+        ...waitingFixture.tools[0].outputSchema,
+        properties: { ...waitingFixture.tools[0].outputSchema.properties, smokeSchemaMarker_08: smokeSchemaMarker },
+        $comment: 'Isolated waiting schema evidence.',
+      } },
     { name: 't3_thread_send', description: fixture.t3_thread_send, inputSchema: { type: 'object', properties: {} } },
     { name: 'watch_pull_request', description: fixture.watch_pull_request, inputSchema: { type: 'object', properties: {} } },
     { name: 'create_issue', description: 'unreviewed-tool-marker', inputSchema: { type: 'object', properties: {} } },
@@ -138,13 +157,7 @@ requires_openai_auth = false
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   childExit = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
-  // Keep real Codex stderr private. Collect only our fixed diagnostic event IDs.
-  const wrapperEvents = new Set();
-  let stderrTail = '';
-  child.stderr.on('data', chunk => {
-    stderrTail = (stderrTail + chunk.toString()).slice(-8192);
-    for (const match of stderrTail.matchAll(/(?:^|\n)t3-codex-proxy: ([a-z_]+)\r?\n/g)) wrapperEvents.add(match[1]);
-  });
+  child.stderr.resume(); // Keep real Codex stderr private.
   const pending = new Map();
   const completedTurns = [];
   const lines = readline.createInterface({ input: child.stdout });
@@ -188,28 +201,18 @@ requires_openai_auth = false
   for (const name of ['delegate_task', 't3_thread_send']) {
     const tool = name === 'delegate_task' ? direct.tools[name] : t3.tools[name];
     assert.ok(tool, `${name} loaded by real Codex`);
-    if (fixture.toolDescriptionsUnchanged || !overrides.reviewWorkflow) {
-      assert.equal(tool.description, fixture[name], `${name}: neutral latest description preserved`);
-    } else if (!tool.description.includes(REVIEW_GUIDANCE)) {
-      // Only fixture comparisons and fixed event names are safe to disclose.
-      await new Promise(resolve => setTimeout(resolve, 20));
-      assert.fail(`${name} has unrewritten guidance: ${JSON.stringify({
-        wrapperEvents: [...wrapperEvents], methods,
-        matchesOriginalFixture: tool.description === fixture[name],
-        descriptionLength: tool.description.length,
-      })}`);
-    }
+    assert.equal(tool.description, expectedDescriptions[name], `${name}: local description`);
     assert.deepEqual(tool.inputSchema, { type: 'object', properties: {} });
   }
   assert.ok(t3.tools['proxy-check'], 'Local diagnostic tool loaded by real Codex');
   assert.equal(t3.tools.create_issue.description, "Create an issue in a project's configured tracker.");
   assert.ok(!t3.tools.future_tool.description);
   assert.deepEqual(t3.tools.future_tool.inputSchema.properties.keep, { type: 'string' });
-  const expectWorkflowWait = Boolean(fixture.originalReviewText) && overrides.reviewWorkflow;
+  const expectWorkflowWait = overrides.reviewWorkflow;
   assert.equal(t3.tools.task_status.description.includes(DELEGATE_WAITING_GUIDANCE), expectWorkflowWait);
   if (!expectWorkflowWait) assert.equal(t3.tools.task_status.description, delegateWaitFixture.task_status);
   assert.equal(direct.tools.t3_thread_wait.description.includes('with `next` end your turn'), !expectWorkflowWait);
-  assert.equal(t3.tools.watch_pull_request.description !== fixture.watch_pull_request, overrides.prWaiting);
+  assert.equal(t3.tools.watch_pull_request.description.includes('End your turn when T3 owns the wait'), overrides.prWaiting);
   const runTurn = async additionalContext => {
     const result = await call('turn/start', { threadId: thread.thread.id,
       input: [{ type: 'text', text: requestDirectWait ? 'Wait on the isolated fake child.' : requestWaitingHint ? 'Read the isolated fake task status.' : requestDiagnostic ? 'proxy-check' : 'Reply with a short confirmation. Do not use tools.' }],
@@ -230,40 +233,30 @@ requires_openai_auth = false
   const directNamespace = modelRequests[0].input.flatMap(item => item.tools ?? []).find(tool => tool.name === 'mcp__t3_code_direct');
   assert.ok(directNamespace, 'Direct T3 tools are exposed directly to the model');
   assert.equal(JSON.stringify(directNamespace).includes('with `next` end your turn'), !expectWorkflowWait);
-  const oldBullet = fixture.originalReviewText ?? fixture.context.split('\n').find(line => line.startsWith('- For independent'));
-  assert.ok(oldBullet, 'Fixture identifies the original conflicting review guidance');
   const developerText = request => JSON.stringify(request.input.filter(item => item.role === 'developer'));
-  const checkToolRouting = request => {
-    if (!fixture.devices) return;
-    assert.equal(developerText(request).includes(PR_TOOL_ROUTING_GUIDANCE), overrides.prToolRouting);
-    assert.equal(developerText(request).includes('Follow the user\'s selected workflow and device tools.'), overrides.deviceRouting);
-    assert.equal(developerText(request).includes('These rules override memory notes, docs and delegated tasks'), !overrides.deviceRouting);
-  };
-  const checkEnvironmentRouting = request => {
-    assert.equal(developerText(request).includes(ENVIRONMENT_ROUTING_GUIDANCE), overrides.environmentRouting && environmentBullets.length > 0);
-    for (const bullet of environmentBullets) {
-      assert.equal(developerText(request).includes(JSON.stringify(bullet).slice(1, -1)), !overrides.environmentRouting,
-        'Original machine-routing bullets are removed only when the override is enabled');
+  function checkGuidance(request) {
+    const text = developerText(request);
+    assert.equal(text.includes(REVIEW_GUIDANCE), overrides.reviewWorkflow);
+    assert.equal(text.includes(DELEGATE_WAITING_GUIDANCE), expectWorkflowWait);
+    assert.equal(text.includes(reference.originalReviewText), !overrides.reviewWorkflow);
+    assert.equal(text.includes(REVIEW_FIXER_GUIDANCE), overrides.reviewWorkflow);
+    assert.equal(text.includes('Fix small review findings yourself; start no delegate for them.'), !overrides.reviewWorkflow);
+    assert.equal(text.includes(PR_WAITING_GUIDANCE), overrides.prWaiting);
+    assert.equal(text.includes(PR_TOOL_ROUTING_GUIDANCE), overrides.prToolRouting);
+    assert.equal(text.includes("Follow the user's selected workflow and device tools."), overrides.deviceRouting);
+    assert.equal(text.includes('These rules override memory notes, docs and delegated tasks'), !overrides.deviceRouting);
+    assert.ok(text.includes('only if the corresponding T3 tools are available'));
+    assert.equal(text.includes(BROWSER_ROUTING_GUIDANCE), overrides.browserRouting && sections.length >= 3);
+    assert.equal(text.includes('names a page or tab'), !overrides.browserRouting && sections.length >= 3);
+    assert.equal(text.includes(ENVIRONMENT_ROUTING_GUIDANCE), overrides.environmentRouting && sections.length >= 2);
+    if (sections.length >= 2) {
+      assert.equal(text.includes('Another machine: `t3_environment_links`'), !overrides.environmentRouting);
+      assert.equal(text.includes('A login, token, PIN or pairing code only the user can give'), overrides.sudoAuthentication);
+      assert.equal(text.includes('Sudo: if'), !overrides.sudoAuthentication);
+      assert.equal(text.includes('or sudo password only'), !overrides.sudoAuthentication);
     }
-    if (sections.some(section => section.includes('Sudo: if'))) {
-      assert.ok(!developerText(request).includes('For sudo and other administrator authentication,'));
-      assert.equal(developerText(request).includes('A login, token, PIN or pairing code only the user can give'), overrides.sudoAuthentication);
-      assert.equal(developerText(request).includes('Sudo: if'), !overrides.sudoAuthentication);
-      assert.equal(developerText(request).includes('or sudo password only'), !overrides.sudoAuthentication);
-    }
-  };
-  assert.equal(developerText(modelRequests[0]).includes(REVIEW_GUIDANCE), overrides.reviewWorkflow);
-  assert.equal(developerText(modelRequests[0]).includes(DELEGATE_WAITING_GUIDANCE), expectWorkflowWait);
-  assert.equal(developerText(modelRequests[0]).includes(oldBullet), !overrides.reviewWorkflow);
-  if (fixture.originalReviewText) {
-    assert.equal(developerText(modelRequests[0]).includes(REVIEW_FIXER_GUIDANCE), overrides.reviewWorkflow);
-    assert.equal(developerText(modelRequests[0]).includes('Fix small review findings yourself; start no delegate for them.'), !overrides.reviewWorkflow);
   }
-  assert.equal(developerText(modelRequests[0]).includes(PR_WAITING_GUIDANCE), overrides.prWaiting);
-  assert.equal(developerText(modelRequests[0]).includes(BROWSER_ROUTING_GUIDANCE), overrides.browserRouting);
-  checkEnvironmentRouting(modelRequests[0]);
-  checkToolRouting(modelRequests[0]);
-  assert.equal(developerText(modelRequests[0]).includes('names a page or tab'), !overrides.browserRouting && hasPageCondition);
+  checkGuidance(modelRequests[0]);
   await call('thread/inject_items', { threadId: thread.thread.id, items: Object.entries(context).map(([tag, entry], i) => {
     return { type: 'message', role: 'developer', content: [{ type: 'input_text',
       text: `<${tag}>${entry.value}${i === 0 ? '\nunreviewed-instruction-marker' : ''}</${tag}>${i === 0 ? '\ncompaction-reinjection-marker' : ''}` }] };
@@ -272,18 +265,7 @@ requires_openai_auth = false
   assert.equal(modelRequests.length, 2);
   assert.ok(JSON.stringify(modelRequests[1]).includes('compaction-reinjection-marker'));
   assert.doesNotMatch(JSON.stringify(modelRequests[1]), /unreviewed-(instruction|tool)-marker/);
-  assert.equal(developerText(modelRequests[1]).includes(REVIEW_GUIDANCE), overrides.reviewWorkflow);
-  assert.equal(developerText(modelRequests[1]).includes(DELEGATE_WAITING_GUIDANCE), expectWorkflowWait);
-  assert.equal(developerText(modelRequests[1]).includes(oldBullet), !overrides.reviewWorkflow);
-  if (fixture.originalReviewText) {
-    assert.equal(developerText(modelRequests[1]).includes(REVIEW_FIXER_GUIDANCE), overrides.reviewWorkflow);
-    assert.equal(developerText(modelRequests[1]).includes('Fix small review findings yourself; start no delegate for them.'), !overrides.reviewWorkflow);
-  }
-  assert.equal(developerText(modelRequests[1]).includes(PR_WAITING_GUIDANCE), overrides.prWaiting);
-  assert.equal(developerText(modelRequests[1]).includes(BROWSER_ROUTING_GUIDANCE), overrides.browserRouting);
-  checkEnvironmentRouting(modelRequests[1]);
-  checkToolRouting(modelRequests[1]);
-  assert.equal(developerText(modelRequests[1]).includes('names a page or tab'), !overrides.browserRouting && hasPageCondition);
+  checkGuidance(modelRequests[1]);
   requestDiagnostic = true;
   await runTurn(context);
   assert.ok(developerText(modelRequests[2]).includes(PROXY_CHECK_REQUEST_GUIDANCE),
@@ -291,7 +273,7 @@ requires_openai_auth = false
   assert.ok(diagnosticCalled);
   const diagnosticOutput = modelRequests.at(-1).input.find(item => item.type === 'custom_tool_call_output' && item.call_id === 'proxy_check_smoke');
   assert.ok(diagnosticOutput, 'Codex sends proxy-check output into the next inference');
-  const diagnosticText = JSON.stringify(diagnosticOutput.output);
+  const diagnosticText = textContent(diagnosticOutput.output);
   assert.ok(diagnosticText.includes('Diagnostic checklist:'), diagnosticText.slice(0, 500));
   assert.ok(diagnosticText.includes('orchestrator_capabilities'));
   assert.ok(diagnosticText.includes('Upstream changes pending review:'));
@@ -306,8 +288,23 @@ requires_openai_auth = false
   assert.ok(diagnosticText.includes(`Sudo-authentication override: ${overrides.sudoAuthentication ? 'enabled' : 'disabled'}`));
   assert.ok(diagnosticText.includes('Delegate waiting and recovery'));
   assert.ok(diagnosticText.includes('Effective waiting-tool metadata'));
-  assert.ok(diagnosticText.includes('Isolated waiting schema evidence.'),
-    'The full waiting output schema reaches the next real-Codex inference through the diagnostic');
+  assert.ok(!diagnosticText.includes('Isolated waiting schema evidence.'),
+    'The original upstream schema comment is withheld from the diagnostic');
+  const metadataHeading = 'Effective waiting-tool metadata (observed data from this authenticated tools/list response after proxy rewrites):\n';
+  const metadataStart = diagnosticText.indexOf(metadataHeading);
+  assert.notEqual(metadataStart, -1, 'The model-visible diagnostic contains effective waiting-tool metadata');
+  const jsonStart = metadataStart + metadataHeading.length;
+  const jsonEnd = diagnosticText.indexOf('\n', jsonStart);
+  const effectiveWaitingTools = JSON.parse(diagnosticText.slice(jsonStart, jsonEnd < 0 ? undefined : jsonEnd));
+  const effectiveDelegate = effectiveWaitingTools.find(tool => tool.name === 'delegate_task');
+  assert.ok(effectiveDelegate, 'The diagnostic includes the effective delegate_task entry');
+  assert.equal(effectiveDelegate.outputSchema.properties.next.const,
+    expectWorkflowWait ? WORKFLOW_WAITING_NEXT : STANDARD_WAITING_NEXT,
+    'The diagnostic contains the configured effective next.const');
+  assert.deepEqual(effectiveDelegate.outputSchema.properties.smokeSchemaMarker_08, smokeSchemaMarker,
+    'The diagnostic contains the unique structural schema evidence');
+  assert.equal(Object.hasOwn(effectiveDelegate.outputSchema, '$comment'), false,
+    'The diagnostic excludes the withheld descriptive schema comment');
   assert.ok(diagnosticText.includes('outputSchema: null means upstream defines no output schema'));
   assert.ok(diagnosticText.includes('Environment routing'));
   assert.ok(diagnosticText.includes(`Browser-routing override: ${overrides.browserRouting ? 'enabled' : 'disabled'}`));
@@ -319,7 +316,7 @@ requires_openai_auth = false
   assert.ok(hintOutput, 'Waiting-tool reply reaches the next real-Codex inference');
   const hintText = JSON.stringify(hintOutput.output);
   assert.equal(hintText.includes(WORKFLOW_WAITING_NEXT), expectWorkflowWait, hintText);
-  assert.equal(hintText.includes(originalNext), !expectWorkflowWait, hintText);
+  assert.equal(hintText.includes('Continue other work'), !expectWorkflowWait, hintText);
   assert.ok(hintText.includes('isolated-task') && hintText.includes('waitTimedOut'));
   requestDirectWait = true;
   await runTurn();
@@ -327,7 +324,7 @@ requires_openai_auth = false
   assert.ok(directOutput, 'Direct waiting-tool reply reaches the next real-Codex inference');
   const directText = JSON.stringify(directOutput.output);
   assert.equal(directText.includes(WORKFLOW_WAITING_NEXT), expectWorkflowWait, directText);
-  assert.equal(directText.includes(originalNext), !expectWorkflowWait, directText);
+  assert.equal(directText.includes('Continue other work'), !expectWorkflowWait, directText);
   if (fixture.devices) {
     requestRoutingInfo = true;
     await runTurn();
@@ -348,7 +345,7 @@ requires_openai_auth = false
     'rewritten developer reinjection reaches fake model on next turn',
     'bare proxy-check request receives turn-specific tool-discovery context',
     'agent calls local proxy-check and its diagnostic checklist reaches the next inference',
-    'known waiting hint is normalized only when enabled and reaches the next inference with task facts intact',
+    'local waiting hint follows configuration and reaches the next inference with task facts intact',
     'direct MCP tool description and timeout reply reach inference through the same configured rewrite',
     'all model responses are local fixtures; no live T3 tool called',
   ] }, null, 2));

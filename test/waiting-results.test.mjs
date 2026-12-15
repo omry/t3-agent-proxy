@@ -98,9 +98,13 @@ for (const transport of ['json', 'sse', 'get']) {
 }
 
 for (const config of [{ overrides: { reviewWorkflow: false } }, { version: '0.1.3-nightly.20261025.3655' }]) {
-  test(`disabled or legacy waiting-result policy preserves bytes: ${JSON.stringify(config)}`, async t => {
-    const { raw, original } = await setup(t, config);
-    assert.equal(raw, original);
+  test(`waiting guidance follows configuration across versions: ${JSON.stringify(config)}`, async t => {
+    const { decoded } = await setup(t, config);
+    const expected = config.overrides
+      ? 'Use the reported status and timeout facts. Apply the following only while the task is starting or running. Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.'
+      : WORKFLOW_WAITING_NEXT;
+    assert.deepEqual(decoded.result.structuredContent, { ...task, next: expected });
+    assert.deepEqual(JSON.parse(decoded.result.content[0].text), decoded.result.structuredContent);
   });
 }
 
@@ -119,8 +123,7 @@ test('unreviewed hints are replaced on identified replies even on an unsupported
   const content = [{ type: 'text', text: 'not JSON: ' + originalNext }];
   for (const next of [originalNext, 'unknown private hint']) {
     const { decoded } = await setup(t, { version: '0.1.4', result: { content, structuredContent: { ...task, next } } });
-    const expected = next === originalNext ? WORKFLOW_WAITING_NEXT
-      : 'Use the reported status and timeout facts. Follow the applicable waiting and recovery instructions.';
+    const expected = WORKFLOW_WAITING_NEXT;
     assert.deepEqual(decoded.result, { content, structuredContent: { ...task, next: expected } });
   }
 });
@@ -327,7 +330,7 @@ test('finishing an old SSE call without a cursor preserves a newer same-ID call 
   assert.notEqual(JSON.parse(replay.split('\n').find(line => line.startsWith('data: ')).slice(6)).result.structuredContent.next, originalNext);
 });
 
-test('schema rewriting changes only known next literals and preserves unknown schemas', () => {
+test('schema rewriting replaces string next guidance by field and preserves unrelated schemas', () => {
   const policy = createPolicy('0.1.3');
   const known = { properties: { next: { enum: [originalNext, 'unknown'] }, summary: { const: originalNext } }, required: ['next'] };
   const unknown = { properties: { next: { const: 'private unknown hint' } } };
@@ -338,10 +341,10 @@ test('schema rewriting changes only known next literals and preserves unknown sc
   ] } };
   policy.rewriteToolsList(message);
   assert.notEqual(message.result.tools[0].outputSchema.properties.next.enum[0], originalNext);
-  assert.equal(message.result.tools[0].outputSchema.properties.next.enum[1], 'unknown');
+  assert.deepEqual(message.result.tools[0].outputSchema.properties.next.enum, [WORKFLOW_WAITING_NEXT]);
   assert.deepEqual(message.result.tools[0].outputSchema.properties.summary, known.properties.summary);
   assert.deepEqual(message.result.tools[0].outputSchema.required, known.required);
-  assert.deepEqual(message.result.tools[1].outputSchema, unknown);
+  assert.deepEqual(message.result.tools[1].outputSchema, { properties: { next: { const: WORKFLOW_WAITING_NEXT } } });
   assert.deepEqual(message.result.tools[2].outputSchema, known);
   assert.doesNotThrow(() => policy.rewriteToolsList({ result: { tools: {} } }));
 });

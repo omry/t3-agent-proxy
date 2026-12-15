@@ -54,7 +54,8 @@ try {
     arg.startsWith('--add-dir=') ? [arg.slice('--add-dir='.length)] : []), additionalDirectories);
   assert.ok(result.initialize.appendSystemPrompt.includes(REVIEW_GUIDANCE));
   assert.doesNotMatch(result.initialize.appendSystemPrompt, /Unapproved launch suffix/);
-  assert.doesNotMatch(result.initialize.appendSystemPrompt, /## T3 Code devices/);
+  assert.match(result.initialize.appendSystemPrompt, /only if the corresponding T3 tools are available/);
+  assert.match(result.initialize.appendSystemPrompt, /## T3 Code devices/);
   assert.deepEqual(result.message.message.content, [{ type: 'text', text: user }]);
   assert.ok(result.tools.result.tools[0].description.includes(DELEGATE_WAITING_GUIDANCE));
   console.log('Claude SDK smoke passed: working directory and extra paths, local instructions, launch suffix removal, user input and authenticated MCP metadata. Fake CLI; no live inference.');

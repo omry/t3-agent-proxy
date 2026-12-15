@@ -1,5 +1,5 @@
 // Stable releases require explicit support. Prereleases use matching ranges.
-// Exact-version test coverage is separate; input guards protect every rewrite.
+// Version coverage is diagnostic only. It never selects instruction wording.
 export const FIX_SETS = [
   { id: 'legacy', range: { max: '0.1.3-nightly.20261025.3655' } },
   { id: 'current', range: { min: '0.1.3-nightly.20261025.3669' } },

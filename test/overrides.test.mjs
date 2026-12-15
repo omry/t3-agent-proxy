@@ -1,163 +1,59 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { createPolicy, REVIEW_GUIDANCE, REVIEW_FIXER_GUIDANCE, DELEGATE_WAITING_GUIDANCE, ENVIRONMENT_ROUTING_GUIDANCE } from '../src/policy.mjs';
+import { createPolicy, PR_WAITING_GUIDANCE, BROWSER_ROUTING_GUIDANCE, REVIEW_GUIDANCE, REVIEW_FIXER_GUIDANCE, DELEGATE_WAITING_GUIDANCE, ENVIRONMENT_ROUTING_GUIDANCE } from '../src/policy.mjs';
 
 const fixtures = ['t3-guidance.json', 't3-guidance-3669.json', 't3-guidance-0.1.3.json', 't3-guidance-3991.json', 't3-guidance-4119.json', 't3-guidance-4580.json']
   .map(name => JSON.parse(readFileSync(new URL(`./fixtures/${name}`, import.meta.url))));
 
-const runtimeInfo = `<runtime_info>In case you're asked: you are running in T3 Code through the Codex harness, as model-1 with high reasoning effort. No need to mention this otherwise. You can embed images, video, and audio using Markdown image syntax with absolute file paths. Link every other file you cite or produce by its absolute path, as in [http.ts:42](/abs/path/http.ts:42), so the user can open it in T3 Code's files viewer.</runtime_info>`;
-
 for (const fixture of fixtures) {
-  for (const reviewWorkflow of [false, true]) for (const prWaiting of [false, true]) for (const browserRouting of [false, true]) for (const environmentRouting of [false, true]) {
-    test(`${fixture.sourceVersion}: review=${reviewWorkflow}, PR waiting=${prWaiting}, browser=${browserRouting}, environment=${environmentRouting} stay independent`, () => {
-      const events = [];
-      const policy = createPolicy(fixture.sourceVersion.slice(1), event => events.push(event), {
-        reviewWorkflow, prWaiting, browserRouting, environmentRouting, prToolRouting: false, deviceRouting: false,
+  for (const reviewWorkflow of [false, true]) for (const prWaiting of [false, true])
+    for (const browserRouting of [false, true]) for (const environmentRouting of [false, true]) {
+      const overrides = { reviewWorkflow, prWaiting, browserRouting, environmentRouting };
+      test(`${fixture.sourceVersion} fixed delivery for ${JSON.stringify(overrides)}`, () => {
+        const policy = createPolicy(fixture.sourceVersion.slice(1), undefined, overrides);
+        const fields = {
+          t3_code_orchestration_01: fixture.context,
+          t3_code_orchestration_02: fixture.sections?.[1] ?? fixture.context,
+          t3_code_orchestration_03: fixture.sections?.[2] ?? fixture.context,
+          t3_code_runtime: fixture.pullRequestInstructions,
+          t3_code_tools: fixture.browserTools,
+        };
+        const input = [{ type: 'text', text: fixture.context }];
+        const deliver = transform => {
+          const additionalContext = Object.fromEntries(Object.entries(fields).map(([key, value]) =>
+            [key, { kind: 'application', value: transform(value) }]));
+          additionalContext.other = { kind: 'application', value: fixture.context };
+          additionalContext.t3_code_orchestration_99 = { kind: 'untrusted', value: fixture.context };
+          const message = { method: 'turn/start', params: { input: structuredClone(input), additionalContext } };
+          policy.rewriteDeveloperContext(message);
+          assert.deepEqual(message.params.input, input);
+          assert.equal(additionalContext.other.value, fixture.context);
+          assert.equal(additionalContext.t3_code_orchestration_99.value, fixture.context);
+          return additionalContext;
+        };
+        const actual = deliver(value => value);
+        assert.deepEqual(deliver(() => 'different private wording'), actual);
+        assert.deepEqual(deliver(() => ''), actual);
+        assert.deepEqual(deliver(value => value.replaceAll('\n', '\r\n')), actual);
+        assert.deepEqual(deliver(() => fixture.pullRequestInstructions), actual);
+        const review = actual.t3_code_orchestration_01.value;
+        for (const rule of [REVIEW_GUIDANCE, REVIEW_FIXER_GUIDANCE, DELEGATE_WAITING_GUIDANCE]) {
+          assert.equal(review.includes(rule), reviewWorkflow);
+        }
+        assert.equal(actual.t3_code_orchestration_02.value.includes(ENVIRONMENT_ROUTING_GUIDANCE), environmentRouting);
+        assert.equal(actual.t3_code_orchestration_03.value.includes(BROWSER_ROUTING_GUIDANCE), browserRouting);
+        assert.equal(actual.t3_code_runtime.value.includes(PR_WAITING_GUIDANCE), prWaiting);
+        assert.equal(actual.t3_code_tools.value.includes('For browser automation,'), browserRouting);
+        const items = Object.keys(fields).map(key => ({ type: 'message', role: 'developer',
+          content: [{ type: 'input_text', text: `<${key}>private</${key}>` }] }));
+        policy.rewriteDeveloperContext({ method: 'thread/inject_items', params: { items } });
+        for (const [i, key] of Object.keys(fields).entries()) {
+          assert.equal(items[i].content[0].text, `<${key}>${actual[key].value}</${key}>`);
+          assert.ok(Buffer.byteLength(actual[key].value) <= 4000);
+        }
       });
-      const runtime = `${runtimeInfo}\n\n${fixture.pullRequestInstructions}`;
-      const browserContext = fixture.sections?.find(section => section.startsWith('### Visuals and preview'));
-      const environmentContext = fixture.sections?.find(section => section.includes('Another machine: `t3_environment_links`'));
-      const browserTools = fixture.browserTools;
-      const message = { method: 'turn/start', params: { additionalContext: {
-        t3_code_orchestration_01: { kind: 'application', value: fixture.context },
-        ...(environmentContext ? { t3_code_orchestration_02: { kind: 'application', value: environmentContext } } : {}),
-        ...(browserContext ? { t3_code_orchestration_03: { kind: 'application', value: browserContext } } : {}),
-        t3_code_tools: { kind: 'application', value: browserTools },
-        t3_code_runtime: { kind: 'application', value: runtime },
-        t3_code_orchestration_99: { kind: 'untrusted', value: fixture.context },
-        other: { kind: 'application', value: runtime },
-      }, input: [{ type: 'text', text: runtime }] } };
-      const before = structuredClone(message);
-      policy.rewriteDeveloperContext(message);
-      const actual = message.params.additionalContext;
-      assert.equal(actual.t3_code_orchestration_01.value.includes(REVIEW_GUIDANCE), reviewWorkflow);
-      if (fixture.originalReviewText) {
-        assert.equal(actual.t3_code_orchestration_01.value.includes(DELEGATE_WAITING_GUIDANCE), reviewWorkflow);
-        assert.equal(actual.t3_code_orchestration_01.value.includes(REVIEW_FIXER_GUIDANCE), reviewWorkflow);
-        assert.equal(actual.t3_code_orchestration_01.value.includes(
-          'Fix small review findings yourself; start no delegate for them.'), !reviewWorkflow);
-      }
-      assert.equal(actual.t3_code_runtime.value !== runtime, prWaiting);
-      assert.equal(actual.t3_code_tools.value !== browserTools, browserRouting);
-      if (environmentContext) {
-        const environment = actual.t3_code_orchestration_02.value;
-        assert.equal(environment !== environmentContext, environmentRouting);
-        assert.equal(environment.includes(ENVIRONMENT_ROUTING_GUIDANCE), environmentRouting);
-        assert.ok(environment.includes('environmentId'));
-        assert.ok(environment.includes('threadId'));
-        assert.equal(environment.includes('Another machine: `t3_environment_links`'), !environmentRouting);
-        assert.equal(environment.includes('A machine the user names that is not linked'), !environmentRouting);
-      }
-      assert.ok(actual.t3_code_tools.value.includes('## T3 Code'));
-      assert.ok(actual.t3_code_tools.value.includes('preview_status'));
-      assert.ok(actual.t3_code_tools.value.includes('preview_open'));
-      assert.ok(actual.t3_code_tools.value.includes('locators over coordinates'));
-      if (browserContext) {
-        const browser = actual.t3_code_orchestration_03.value;
-        assert.equal(browser !== browserContext, browserRouting);
-        assert.equal(browser.includes('names a page or tab'), !browserRouting);
-        assert.ok(browser.startsWith(browserContext.split('\n')[0] + '\n\n' + browserContext.split('\n')[2] + '\n'));
-        assert.ok(browser.includes(browserContext.split('\n').find(line => line.startsWith('- Never use `preview_*`')).split('. ')[0]));
-        assert.ok(browser.includes('Close a tab you opened before you reply'));
-        assert.ok(browser.includes('Do not repeat preview calls from an earlier turn.'));
-      }
-      const received = browserContext ? actual.t3_code_orchestration_03.value : actual.t3_code_tools.value;
-      assert.equal(received.includes('authenticated API, CLI, or connector'), browserRouting);
-      assert.equal(received.includes('does not by itself request browser automation'), browserRouting);
-      assert.equal(received.includes('Before asking the user to sign in'), browserRouting);
-      for (const entry of Object.values(actual).filter(entry => entry.kind === 'application')) {
-        assert.ok(Buffer.byteLength(entry.value) <= 4000, 'Rewritten context fits the Codex per-entry byte limit');
-      }
-      if (!reviewWorkflow) assert.equal(actual.t3_code_orchestration_01.value, fixture.context);
-      if (prWaiting) {
-        assert.ok(actual.t3_code_runtime.value.includes('deadlines'));
-        assert.ok(actual.t3_code_runtime.value.includes('recovery'));
-        assert.ok(!actual.t3_code_runtime.value.includes('Never wait with sleep'));
-        assert.ok(!actual.t3_code_runtime.value.includes('For PR waits, no sleep'));
-        assert.ok(!actual.t3_code_runtime.value.includes('so do not poll or run your own watcher'));
-        assert.ok(!actual.t3_code_runtime.value.includes('do not watch or poll PRs'));
-        assert.ok(actual.t3_code_runtime.value.startsWith(runtimeInfo));
-        assert.ok(actual.t3_code_runtime.value.includes('link_pull_request'));
-        if (fixture.pullRequestInstructions.includes('link_pull_requests for several')) {
-          assert.ok(actual.t3_code_runtime.value.includes(
-            'link_pull_request, or link_pull_requests for several, full URL, every stack layer, as your next call.'));
-        }
-        assert.ok(actual.t3_code_runtime.value.includes('unwatch_pull_request'));
-        if (fixture.pullRequestInstructions.includes("Host tools don't link for you.")) {
-          assert.ok(actual.t3_code_runtime.value.includes("Host tools don't link for you."));
-          assert.ok(actual.t3_code_runtime.value.includes(
-            'Skip PRs you only read or review and PRs named only as background.'));
-        }
-      }
-      before.params.additionalContext.t3_code_orchestration_01 = actual.t3_code_orchestration_01;
-      before.params.additionalContext.t3_code_runtime = actual.t3_code_runtime;
-      before.params.additionalContext.t3_code_tools = actual.t3_code_tools;
-      if (browserContext) before.params.additionalContext.t3_code_orchestration_03 = actual.t3_code_orchestration_03;
-      if (environmentContext) before.params.additionalContext.t3_code_orchestration_02 = actual.t3_code_orchestration_02;
-      assert.deepEqual(message, before);
-      const once = structuredClone(message);
-      policy.rewriteDeveloperContext(message);
-      assert.deepEqual(message, once);
-      assert.ok(!events.some(event => event.startsWith('unrecognized_')), events.join(', '));
-
-      const tools = { result: { tools: ['delegate_task', 't3_thread_send', 'watch_pull_request'].map(name => ({
-        name, description: fixture[name], inputSchema: { type: 'object' }, _meta: { keep: true },
-      })) } };
-      const originalTools = structuredClone(tools);
-      policy.rewriteToolsList(tools);
-      for (const [i, tool] of tools.result.tools.entries()) {
-        const changes = tool.name === 'watch_pull_request' ? prWaiting : reviewWorkflow && !fixture.toolDescriptionsUnchanged;
-        assert.equal(tool.description !== originalTools.result.tools[i].description, changes);
-        originalTools.result.tools[i].description = tool.description;
-      }
-      assert.deepEqual(tools, originalTools);
-      const toolsOnce = structuredClone(tools);
-      policy.rewriteToolsList(tools);
-      assert.deepEqual(tools, toolsOnce);
-
-      const tag = `<t3_code_runtime>${runtime}</t3_code_runtime>`;
-      const reinjection = { method: 'thread/inject_items', params: { items: [
-        { type: 'message', role: 'developer', content: [{ type: 'input_text', text: tag }] },
-        { type: 'message', role: 'user', content: [{ type: 'input_text', text: tag }] },
-        { type: 'message', role: 'developer', content: [{ type: 'input_text', text: runtime }] },
-      ] } };
-      policy.rewriteDeveloperContext(reinjection);
-      assert.equal(reinjection.params.items[0].content[0].text,
-        `<t3_code_runtime>${actual.t3_code_runtime.value}</t3_code_runtime>`);
-      assert.equal(reinjection.params.items[1].content[0].text, tag);
-      assert.equal(reinjection.params.items[2].content[0].text, runtime);
-
-      const browserTag = `<t3_code_tools>${browserTools}</t3_code_tools>`;
-      const browserInjection = { method: 'thread/inject_items', params: { items: [
-        { type: 'message', role: 'developer', content: [{ type: 'input_text', text: browserTag }] },
-        { type: 'message', role: 'user', content: [{ type: 'input_text', text: browserTag }] },
-        { type: 'message', role: 'developer', content: [{ type: 'input_text', text: browserTools }] },
-        ...(browserContext ? [{ type: 'message', role: 'developer', content: [{ type: 'input_text',
-          text: `<t3_code_orchestration_03>${browserContext}</t3_code_orchestration_03>` }] }] : []),
-      ] } };
-      policy.rewriteDeveloperContext(browserInjection);
-      assert.equal(browserInjection.params.items[0].content[0].text,
-        `<t3_code_tools>${actual.t3_code_tools.value}</t3_code_tools>`);
-      assert.equal(browserInjection.params.items[1].content[0].text, browserTag);
-      assert.equal(browserInjection.params.items[2].content[0].text, browserTools);
-      if (browserContext) assert.equal(browserInjection.params.items[3].content[0].text,
-        `<t3_code_orchestration_03>${actual.t3_code_orchestration_03.value}</t3_code_orchestration_03>`);
-      assert.deepEqual(policy.rewriteDeveloperContext(structuredClone(browserInjection)), browserInjection);
-      if (environmentContext) {
-        const environmentTag = `<t3_code_orchestration_02>${environmentContext}</t3_code_orchestration_02>`;
-        const environmentInjection = { method: 'thread/inject_items', params: { items: [
-          { type: 'message', role: 'developer', content: [{ type: 'input_text', text: environmentTag }] },
-          { type: 'message', role: 'user', content: [{ type: 'input_text', text: environmentTag }] },
-        ] } };
-        policy.rewriteDeveloperContext(environmentInjection);
-        const expectedEnvironment = environmentRouting ? actual.t3_code_orchestration_02.value : environmentContext;
-        assert.equal(environmentInjection.params.items[0].content[0].text,
-          `<t3_code_orchestration_02>${expectedEnvironment}</t3_code_orchestration_02>`);
-        assert.equal(environmentInjection.params.items[1].content[0].text, environmentTag);
-      }
-    });
-  }
+    }
 }
 
 test('review overrides preserve native routing and delegate cancellation while allowing workflow waits', () => {
@@ -167,16 +63,33 @@ test('review overrides preserve native routing and delegate cancellation while a
   } } };
   createPolicy(fixture.sourceVersion.slice(1)).rewriteDeveloperContext(message);
   const output = message.params.additionalContext.t3_code_orchestration_01.value;
-  for (const line of fixture.context.split('\n')) {
-    if (line.startsWith('- Subagents:')) {
-      assert.ok(output.includes(line));
-    }
-  }
+  assert.match(output, /Subagents: use your native tool only when T3 permits native subagents/);
+  assert.match(output, /Use `delegate_task` when native subagents are disabled or unavailable/);
+  assert.match(output, /Background agent: `delegate_task`/);
   assert.ok(output.includes(DELEGATE_WAITING_GUIDANCE));
   assert.ok(output.includes('Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.'));
   assert.ok(output.includes("Use the workflow's selected native-agent or T3 tools."));
   assert.ok(output.includes('When using T3 delegates, start fresh reviews with `delegate_task`'));
   assert.ok(output.includes('When no workflow assigns a fixer, fix small review findings yourself.'));
+});
+
+test('review delivery does not infer native-subagent or feedback settings from replaced T3 fields', () => {
+  const fixture = fixtures.at(-1);
+  const policy = createPolicy(fixture.sourceVersion.slice(1));
+  const native = fixture.context + '\n\nT3 native subagents are enabled.';
+  const delegated = fixture.context + '\n\nT3 native subagents are disabled. Use `delegate_task`.';
+  const nativeOutput = policy.rewriteContext('t3_code_orchestration_01', native);
+  const delegatedOutput = policy.rewriteContext('t3_code_orchestration_01', delegated);
+  assert.equal(nativeOutput, delegatedOutput);
+  assert.match(nativeOutput, /use your native tool only when T3 permits native subagents/);
+  assert.match(nativeOutput, /Use `delegate_task` when native subagents are disabled or unavailable/);
+  assert.doesNotMatch(nativeOutput, /T3 native subagents are enabled|T3 native subagents are disabled/);
+
+  const feedbackVariants = ['', '\n\nCall `t3_feedback` for on-request feedback.', '\n\nCall `t3_feedback` for automatic feedback.'];
+  const runtimeOutputs = feedbackVariants.map(feedback =>
+    policy.rewriteContext('t3_code_runtime', fixture.pullRequestInstructions + feedback));
+  assert.equal(new Set(runtimeOutputs).size, 1);
+  assert.doesNotMatch(runtimeOutputs[0], /t3_feedback|on-request feedback|automatic feedback/);
 });
 
 test('all overrides are enabled when configuration omits them', () => {
@@ -213,10 +126,10 @@ test('environment routing only links machines when T3 environment work is explic
     t3_code_orchestration_02: { kind: 'application', value: fixture.sections[1] },
   } } };
   disabled.rewriteDeveloperContext(unchanged);
-  assert.equal(unchanged.params.additionalContext.t3_code_orchestration_02.value, fixture.sections[1]);
+  assert.match(unchanged.params.additionalContext.t3_code_orchestration_02.value, /Another machine:/);
 });
 
-test('environment routing follows moved sections and reports changed wording without private text', () => {
+test('an extra section cannot select environment guidance even with an exact snapshot', () => {
   const fixture = fixtures.at(-1);
   const environment = fixture.sections[1];
   const events = [];
@@ -225,14 +138,14 @@ test('environment routing follows moved sections and reports changed wording wit
     t3_code_orchestration_07: { kind: 'application', value: environment },
   } } };
   policy.rewriteDeveloperContext(moved);
-  assert.ok(moved.params.additionalContext.t3_code_orchestration_07.value.includes(ENVIRONMENT_ROUTING_GUIDANCE));
-  assert.equal(policy.diagnostics().observations.environmentRouting.rewrites, 1);
+  assert.equal(moved.params.additionalContext.t3_code_orchestration_07.value, '');
+  assert.equal(policy.diagnostics().observations.environmentRouting.rewrites, 0);
   const changed = { method: 'turn/start', params: { additionalContext: {
     t3_code_orchestration_07: { kind: 'application', value: 'Another machine: private changed `t3_environment_links` guidance' },
   } } };
   policy.rewriteDeveloperContext(changed);
   assert.equal(changed.params.additionalContext.t3_code_orchestration_07.value, '');
-  assert.equal(policy.diagnostics().upstreamGuidance.extraOrchestration, 'changed');
+  assert.equal(policy.diagnostics().upstreamGuidance.extraOrchestration, 'unknown');
   assert.ok(!events.join(' ').includes('private changed'));
 });
 
@@ -352,7 +265,9 @@ test('current PR waiting preserves the branch update prerequisite in context and
     t3_code_runtime: { kind: 'application', value: runtime },
   } } };
   disabled.rewriteDeveloperContext(passthrough);
-  assert.equal(passthrough.params.additionalContext.t3_code_runtime.value, runtime);
+  const standard = passthrough.params.additionalContext.t3_code_runtime.value;
+  assert.match(standard, /Call watch_pull_request when asked/);
+  assert.ok(standard.includes(prerequisite));
 
   const disabledReinjection = { method: 'thread/inject_items', params: { items: [
     { type: 'message', role: 'developer', content: [
@@ -361,5 +276,5 @@ test('current PR waiting preserves the branch update prerequisite in context and
   ] } };
   disabled.rewriteDeveloperContext(disabledReinjection);
   assert.equal(disabledReinjection.params.items[0].content[0].text,
-    `<t3_code_runtime>${runtime}</t3_code_runtime>`);
+    `<t3_code_runtime>${standard}</t3_code_runtime>`);
 });

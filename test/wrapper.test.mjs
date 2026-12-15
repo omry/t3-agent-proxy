@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
-import { BROWSER_ROUTING_GUIDANCE, REVIEW_GUIDANCE } from '../src/policy.mjs';
+import { PR_WAITING_GUIDANCE, REVIEW_GUIDANCE } from '../src/policy.mjs';
 import { PROXY_CHECK_REQUEST_GUIDANCE } from '../src/diagnostics.mjs';
 import { rewriteClientMessage, usesWindowsCommandShell, windowsShellInputIsSafe } from '../src/wrapper.mjs';
 
@@ -153,7 +153,7 @@ async function launchIsolatedPublic(t, realCodex, args = ['app-server'], config 
   await mkdir(path.join(root, 'bin'), { recursive: true });
   await mkdir(path.join(root, 'src'), { recursive: true });
   for (const file of ['bin/t3-codex-proxy.mjs', 'src/config.mjs', 'src/configure.mjs', 'src/framing.mjs',
-    'src/process.mjs', 'src/mcp-proxy.mjs', 'src/policy.mjs', 'src/instructions.mjs', 'src/tool-descriptions.json', 'src/compatibility.mjs', 'src/diagnostics.mjs', 'src/wrapper.mjs']) {
+    'src/process.mjs', 'src/mcp-proxy.mjs', 'src/policy.mjs', 'src/instructions.mjs', 'src/tool-descriptions.json', 'src/upstream.mjs', 'src/upstream-snapshots.json', 'src/compatibility.mjs', 'src/diagnostics.mjs', 'src/wrapper.mjs']) {
     await copyFile(file, path.join(root, file));
   }
   await chmod(path.join(root, 'bin/t3-codex-proxy.mjs'), 0o755);
@@ -234,8 +234,8 @@ test('public binary loads independent overrides from its local config', { timeou
     const replies = result.stdout.trim().split('\n').map(JSON.parse);
     const context = replies.find(x => x.id === 1).result.received.params.additionalContext;
     assert.equal(context.t3_code_orchestration_01.value.includes(REVIEW_GUIDANCE), reviewWorkflow);
-    assert.equal(context.t3_code_runtime.value !== fixture.pullRequestInstructions, prWaiting);
-    assert.equal(context.t3_code_tools.value.includes(BROWSER_ROUTING_GUIDANCE), browserRouting);
+    assert.equal(context.t3_code_runtime.value.includes(PR_WAITING_GUIDANCE), prWaiting);
+    assert.equal(context.t3_code_tools.value.includes('For browser automation,'), browserRouting);
     assert.equal(replies.find(x => x.id === 2).result.received.params.items[0].content[0].text,
       `<t3_code_runtime>${context.t3_code_runtime.value}</t3_code_runtime>`);
     assert.equal(replies.find(x => x.id === 2).result.received.params.items[0].content[1].text,
@@ -319,7 +319,7 @@ test('wrapper-owned MCP proxy is used by child and closes with child', { timeout
   const settings = (await peer.waitFor(x => x.id === 1)).result.received.params.config['mcp_servers.t3-code'];
   assert.match(settings.url, /\/t3-agent-proxy\/[0-9a-f]+\/mcp$/);
   peer.send({ id: 2, method: 'http-test', params: { url: settings.url, authorization: settings.http_headers.Authorization } });
-  assert.ok((await peer.waitFor(x => x.id === 2)).result.result.tools[0].description.includes(REVIEW_GUIDANCE));
+  assert.ok((await peer.waitFor(x => x.id === 2)).result.result.tools[0].description.includes('Start one child agent with only'));
   peer.child.stdin.end(); assert.equal((await peer.exit).code, 0);
   await assert.rejects(fetch(settings.url));
   assert.ok(!peer.stderr().includes('private-token-marker'));
@@ -357,7 +357,7 @@ test('missing or invalid T3 version warns and applies the current local template
     peer.child.stdin.end();
     assert.equal((await peer.exit).code, 0);
     assert.ok(peer.stderr().includes('unsupported_t3_version'));
-    assert.ok(peer.stderr().includes('unrecognized_review_guidance'));
+    assert.ok(!peer.stderr().includes('unrecognized_review_guidance'));
     assert.ok(!peer.stderr().includes('private-marker'));
   }
 });

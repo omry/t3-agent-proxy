@@ -2,7 +2,7 @@
 
 `t3-antigravity-proxy` wraps Antigravity's `agy acp` executable. It shares the
 Codex and Claude adapters' guidance rules, MCP proxy, setup page, diagnostics,
-and process forwarding. This local candidate passed a live T3 `proxy-check`
+and process forwarding. An earlier policy passed a live T3 `proxy-check`
 on 2026-12-04 with Antigravity 1.5.24 and T3 nightly 5611.
 
 ## Configure
@@ -35,8 +35,10 @@ Set `"requireIssueLinking": false` at the top level to make
 
 The top-level boolean `requireCharts` defaults to `true`. Set it to `false`
 to make charts optional for trends and comparisons. Explicit visual requests
-still apply. The proxy preserves workspace metadata and directs the agent to
-follow each repository's version-control instructions. See [charts and
+still apply. The proxy keeps independently supplied working directories and
+ACP session fields. It does not carry over workspace folder lists embedded in
+T3's runtime block. Supply needed paths in a separate user message. The local
+repository version-control directive remains. See [charts and
 multi-folder workspaces](usage.md#charts-and-multi-folder-workspaces).
 Changes apply to new ACP processes.
 
@@ -44,7 +46,7 @@ In T3, open Settings → Providers → Antigravity. Scroll below Antigravity set
 to Runtime, then set Binary path to:
 
 ```text
-/home/omry/dev/t3-codex-proxy/bin/agy
+/absolute/path/to/checkout/bin/agy
 ```
 
 Use a new Antigravity session after changing the path. An existing ACP process
@@ -65,8 +67,8 @@ The captured T3 nightly is `0.1.14-nightly.20261202.5611`. Native Antigravity
 The wrapper recognizes `acp` invocations; other commands, including help and
 version probes, pass through. It does not change the negotiated protocol.
 
-T3 supplies its version in the ACP initialize request. The shared version
-rules select guidance rewrites. Antigravity reports assumed compatibility,
+T3 supplies its version in the ACP initialize request. The version is used
+for compatibility reporting only. Antigravity reports assumed compatibility,
 even when that T3 version has Codex fixture coverage. Unsupported versions
 still use the local policy.
 
@@ -85,17 +87,28 @@ against `T3CODE_THREAD_ID`. It sends no prompt text and caches no mode.
 Ordinary follow-up messages do not trigger the lookup.
 
 The result describes the thread at lookup time. ACP supplies no matching
-T3 turn ID. If a reviewed block and the lookup disagree, the proxy keeps
-Plan mode and reports `acp_mode_conflict`. If the lookup fails, a complete
-reviewed block still selects its mode, including when browser access is off.
-If neither source supplies a mode, the wrapper reports `acp_mode_unavailable`
-and sends local instructions without a mode. In that case the agent can miss
-a switch to Plan. A successful lookup never approves changed wording.
+T3 turn ID. The independent lookup is the only source of Plan or Default
+mode. If the lookup is unavailable or fails, the proxy reports
+`acp_mode_unavailable` and tells the agent to limit work to read-only
+investigation until the mode is known. This is an instruction, not a change
+to the permissions of the process.
 
-Only a complete reviewed block selects device guidance. If the opening
-instruction tag is present but the framing is malformed, the wrapper stops
-with an error before forwarding the message. The session PR-linking append
-and separate final runtime block are handled independently.
+The proxy supplies conditional browser and device guidance regardless of
+the envelope wording. A malformed tagged envelope stops forwarding with an
+error. A follow-up that starts with the isolated `<t3_code_instructions>`
+opening tag and has no closing instruction or user markers remains ordinary
+user text. It does not trigger a mode lookup. Closing instruction or user
+markers indicate envelope framing, so an incomplete frame fails closed. A
+complete frame is treated as protocol on every turn. T3 does not provide a
+provenance bit that distinguishes a literal, byte-identical example from a wire
+envelope. Quote or escape the framing tags when you want to discuss a complete
+envelope as text.
+
+The wrapper keeps the local runtime identity and repository guidance. It puts
+the PR instructions in the session append when that field is present on a
+successful session, including an empty append field. Otherwise the runtime
+block carries the PR instructions as a fallback. The wrapper does not extract
+identity or workspace details from prose.
 
 Antigravity 1.5.24 does not advertise HTTP MCP. T3 therefore launches its stdio
 `acp-mcp-bridge`; the wrapper routes that bridge's endpoint through the shared
@@ -125,7 +138,7 @@ This is separate from a live model check. Initialize does not authenticate,
 create a session, run inference, or prove that the model received rewritten
 guidance.
 
-The live `proxy-check` passed all ten instruction compatibility checks on
+An earlier live `proxy-check` passed all ten instruction compatibility checks on
 T3 nightly 5611, Antigravity 1.5.24, and `gemini-4-neon-high` on 2026-12-04.
 The session called the diagnostic and `orchestrator_capabilities` successfully
 and inspected the received guidance and deferred tool descriptions. Device

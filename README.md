@@ -32,12 +32,16 @@ API, CLI, or connector is the better interface.
 
 ## What it changes
 
-- Uses local templates for identifiable T3 instruction blocks. If T3 changes
-  a block, the proxy supplies its approved version and flags the change in
-  `proxy-check`. New Codex application blocks in the T3 namespace are withheld.
-- Supplies reviewed descriptions for known tools, including short local
-  summaries. A new tool keeps its name and schemas. Its description is
-  withheld until review.
+- Supplies proxy-owned instructions. With the same configuration and
+  independent operational metadata, changing upstream prose has no effect
+  on delivery. Only `proxy-check` uses the snapshot comparison. The proxy
+  withholds extra Codex application blocks in the T3 namespace.
+- Supplies reviewed top-level descriptions for known tools. New tools keep
+  their names and schema structure, but their descriptions are withheld.
+  Upstream tool titles and `annotations.title` are withheld for known and new
+  tools. Unreviewed schema `title`, `description`, `$comment`, and `examples`
+  annotations are removed for known and new tools. Structural fields, property
+  names, allowed values, defaults, and nonprose annotations remain intact.
 - Lets your workflow control review routing,
   continuity, fixer assignment, delegate and PR waits, PR tool choice, device
   tool choice, environment linking, and browser versus API/CLI selection.
@@ -49,12 +53,17 @@ API, CLI, or connector is the better interface.
 - Keeps T3's chart requirement by default. Set `"requireCharts": false` at
   the top level of the provider configuration to make charts optional for
   trends and comparisons. Explicit visual requests keep their delivery rules.
-- Keeps recognized Codex and Antigravity workspace paths and labels. In
-  multi-folder workspaces, directs the agent to follow each repository's
-  version-control instructions and commit separately in each repository.
-- Normalizes `next` hints in identified waiting-tool replies and matching
-  output-schema literals. Preserves task identity, status, timeout facts,
-  input schemas, user input, and unrelated result data.
+- Preserves separately supplied working directories, paths, model settings
+  and user input. Details embedded only in a replaced instruction block,
+  including workspace lists, model names, T3 subscription sharing and feedback
+  settings, do not carry over. The local subagent instruction permits native
+  tools only when T3 permits them. The proxy omits T3-specific `t3_feedback`
+  wording and does not infer those settings.
+- Supplies local `next` guidance in identified waiting replies and waiting
+  schemas. Task identity, status, timeouts, schema structure and unrelated
+  result data stay intact. It withholds prose annotations from input and output
+  schemas and replaces recognized hints and matching output-schema literals
+  with local wording.
 - Routes T3 MCP connections through a loopback proxy and adds the read-only
   `proxy-check` diagnostic. Preserves authentication and stateless MCP metadata.
 - For Codex, adds configured writable roots to workspace-write turns and
@@ -66,15 +75,15 @@ instructions, workspace details and custom launch text in one append field.
 The proxy replaces the entire field. Custom appends and the embedded folder
 list are lost. The working directory, separate directory arguments and user
 messages stay intact. Antigravity checks the calling thread's interaction
-mode through MCP when T3 supplies a scoped connection. See
+mode through MCP when T3 supplies a scoped connection. If it cannot verify
+the mode, the proxy tells the agent to limit work to read-only investigation. See
 [instruction review](docs/usage.md#instruction-review) for provider limits.
 The live diagnostic requires inspection of the actual context.
 
 ## Install and configure
 
-The project/npm package has been renamed from `t3-codex-proxy` to
-`t3-agent-proxy`. The renamed package is not published yet. Until release, run
-from this checkout:
+The npm package is `t3-agent-proxy`. To test a local candidate, run the
+configuration commands from its checkout:
 
 ```sh
 node bin/t3-codex-proxy.mjs configure
@@ -86,7 +95,7 @@ Configure only the providers you use. Each explicit `configure` command prints
 a short-lived, token-protected loopback URL. Open it locally and select the
 original provider executable, not a proxy. The page closes after saving.
 
-After publication, installation will use:
+To install the published release in the T3 backend environment, run:
 
 ```sh
 npm install --global t3-agent-proxy

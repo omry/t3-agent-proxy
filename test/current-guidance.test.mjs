@@ -11,10 +11,9 @@ const toolNames = ['delegate_task', 'task_status', 't3_thread_send', 't3_thread_
 
 for (const enabled of [false, true]) {
   test(`installed 5305 guidance: overrides ${enabled ? 'enabled' : 'disabled'}`, () => {
-    const events = [];
     const overrides = Object.fromEntries(['reviewWorkflow', 'prWaiting', 'browserRouting',
       'environmentRouting', 'prToolRouting', 'deviceRouting', 'sudoAuthentication'].map(name => [name, enabled]));
-    const policy = createPolicy(fixture.sourceVersion.slice(1), event => events.push(event), overrides);
+    const policy = createPolicy(fixture.sourceVersion.slice(1), undefined, overrides);
     const context = {
       ...Object.fromEntries(fixture.sections.map((value, i) =>
         [`t3_code_orchestration_0${i + 1}`, { kind: 'application', value }])),
@@ -26,6 +25,7 @@ for (const enabled of [false, true]) {
       input: [{ type: 'text', text: fixture.devices }] } };
     policy.rewriteDeveloperContext(message);
     const actual = message.params.additionalContext;
+    assert.deepEqual(Object.values(policy.diagnostics().upstreamGuidance), Array(5).fill('unchanged'));
     const review = actual.t3_code_orchestration_01.value;
     for (const text of [REVIEW_GUIDANCE, REVIEW_FIXER_GUIDANCE, DELEGATE_WAITING_GUIDANCE]) {
       assert.equal(review.includes(text), enabled);
@@ -58,14 +58,15 @@ for (const enabled of [false, true]) {
     const before = structuredClone(metadata);
     policy.rewriteToolsList(metadata);
     for (const [i, tool] of metadata.result.tools.entries()) {
-      const neutral = ['delegate_task', 't3_thread_send'].includes(tool.name);
-      assert.equal(tool.description !== before.result.tools[i].description, enabled && !neutral);
+      const other = { name: tool.name, description: 'private changed wording' };
+      policy.rewriteToolsList({ result: { tools: [other] } });
+      assert.equal(tool.description, other.description);
+      assert.doesNotMatch(tool.description, /private changed wording/);
       before.result.tools[i].description = tool.description;
     }
     assert.deepEqual(metadata, before);
     assert.deepEqual(policy.rewriteToolsList(structuredClone(metadata)), metadata);
-    if (!enabled) assert.deepEqual(actual, context);
-    assert.ok(!events.some(event => event.startsWith('unrecognized_')), events.join(', '));
+    assert.equal(actual.t3_code_tools.value.includes('only if the corresponding T3 tools are available'), true);
   });
 }
 

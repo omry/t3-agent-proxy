@@ -10,6 +10,7 @@ import { runProcess } from './process.mjs';
 const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(name =>
   fileURLToPath(new URL(`../bin/${name}`, import.meta.url)));
 const OPEN = '<t3_code_instructions>\n';
+const OPEN_TAG = '<t3_code_instructions>';
 const BOUNDARY = '\n</t3_code_instructions>\n\n<user_request>\n';
 const SETUP = new Set(['session/new', 'session/load', 'session/resume', 'session/fork']);
 
@@ -17,8 +18,7 @@ export function createAntigravityPolicy(version, overrides, report = () => {}, {
   const compatibility = selectCompatibility(version);
   // Codex fixture coverage does not establish coverage of this ACP adapter.
   return createGuidancePolicy({ ...compatibility, tested: false, t3Version: version, requireCharts, requireIssueLinking,
-    provider: 'antigravity', compatibilityBasis: 'T3 ACP client version and guarded captured guidance',
-    guidanceSourceVersion: '0.1.14-nightly.20261202.5611' }, report, overrides);
+    provider: 'antigravity', compatibilityBasis: 'T3 ACP client version' }, report, overrides);
 }
 
 export function isAntigravityAcpInvocation(args) {
@@ -26,17 +26,20 @@ export function isAntigravityAcpInvocation(args) {
 }
 
 export function rewriteAntigravityPrompt(value, policy, report = () => {}, lookupMode) {
-  if (typeof value !== 'string' || !value.startsWith('<t3_code_instructions>')) return value;
+  if (typeof value !== 'string' || !value.startsWith(OPEN_TAG)) return value;
   // Only the T3 wire tags delimit the two fields. The entire instruction
   // field is one comparison unit, even when it contains several headings.
   const end = value.indexOf(BOUNDARY, OPEN.length);
-  if (!value.startsWith(OPEN) || end < 0 || !value.endsWith('\n</user_request>')) {
+  if (value.startsWith(OPEN) && end >= 0 && value.endsWith('\n</user_request>')) {
+    const render = mode => OPEN + policy.acpEnvelope(value.slice(OPEN.length, end), mode) + value.slice(end);
+    return lookupMode ? lookupMode().then(render) : render();
+  }
+  if (value.includes('</t3_code_instructions>') || value.includes('<user_request>') || value.includes('</user_request>')) {
     policy.unknown('acpEnvelope');
     report('unrecognized_antigravity_prompt');
     throw new Error('unrecognized_antigravity_prompt');
   }
-  const render = mode => OPEN + policy.acpEnvelope(value.slice(OPEN.length, end), mode) + value.slice(end);
-  return lookupMode ? lookupMode().then(render) : render();
+  return value;
 }
 
 // Read the calling thread's mode from stateless MCP capabilities without
@@ -126,9 +129,11 @@ export function createAntigravityRewriter({ proxy, overrides, requireCharts, req
         if (pending.size >= 4096) throw new Error('too_many_session_requests');
         const scoped = routeServers(params.mcpServers, proxy, modeSource);
         const system = params._meta?.antigravity?.systemPrompt;
-        if (system && Object.hasOwn(system, 'append')) system.append = policy.acpAppend(system.append);
-        pending.set(message.id, { method: message.method, sessionId: params.sessionId, scoped });
+        const hasPrAppend = system !== null && typeof system === 'object' && Object.hasOwn(system, 'append');
+        if (hasPrAppend) system.append = policy.acpAppend(system.append);
+        pending.set(message.id, { method: message.method, sessionId: params.sessionId, scoped, hasPrAppend });
       } else if (initialized && message.method === 'session/prompt' && sessions.has(params.sessionId) && Array.isArray(params.prompt)) {
+        const session = sessions.get(params.sessionId);
         // T3 prepends app-context blocks, then sends its user envelope, then
         // attachments, then an optional runtime block. Match only this layout.
         const index = params.prompt.findIndex(part => !(part?.type === 'text' &&
@@ -137,10 +142,10 @@ export function createAntigravityRewriter({ proxy, overrides, requireCharts, req
         const last = params.prompt.at(-1);
         if (index >= 0 && index < params.prompt.length - 1 && last?.type === 'text' && typeof last.text === 'string' &&
             last.text.startsWith('<runtime_info>')) {
-          last.text = policy.rewriteContext('t3_code_runtime', last.text);
+          last.text = policy.rewriteContext('t3_code_runtime', last.text, { includePr: !session.hasPrAppend });
         }
         if (user?.type === 'text') {
-          const value = rewriteAntigravityPrompt(user.text, policy, report, sessions.get(params.sessionId));
+          const value = rewriteAntigravityPrompt(user.text, policy, report, session.lookupMode);
           if (value instanceof Promise) return value.then(text => { user.text = text; return message; });
           user.text = value;
         }
@@ -158,7 +163,7 @@ export function createAntigravityRewriter({ proxy, overrides, requireCharts, req
         const id = message.result?.sessionId ?? (request.method !== 'session/new' && request.method !== 'session/fork' ? request.sessionId : undefined);
         if (!message.error && message.result && typeof id === 'string') {
           if (sessions.size >= 4096) throw new Error('too_many_sessions');
-          sessions.set(id, request.scoped ? lookupMode : undefined);
+          sessions.set(id, { lookupMode: request.scoped ? lookupMode : undefined, hasPrAppend: request.hasPrAppend });
         }
       }
       return message;

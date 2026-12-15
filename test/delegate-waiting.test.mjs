@@ -17,10 +17,10 @@ for (const reviewWorkflow of [false, true]) {
     const context = message.params.additionalContext.t3_code_orchestration_01.value;
     assert.equal(context.includes(DELEGATE_WAITING_GUIDANCE), reviewWorkflow);
     assert.equal(context.includes("Don't poll it"), !reviewWorkflow);
-    assert.ok(context.endsWith('Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.'));
+    assert.ok(context.includes('Stop a delegate run you replace or no longer need with `task_cancel`, never `t3_thread_interrupt` on a `childThreadId`.'));
     assert.deepEqual(message.params.input, before.params.input);
     assert.deepEqual(message.params.additionalContext.t3_code_orchestration_99, before.params.additionalContext.t3_code_orchestration_99);
-    if (!reviewWorkflow) assert.deepEqual(message, before);
+    assert.equal(context, policy.rewriteContext('t3_code_orchestration_01', 'new'));
     const once = structuredClone(message); policy.rewriteDeveloperContext(message); assert.deepEqual(message, once);
 
     const tools = { result: { tools: [{ name: 'task_status', description: fixture.task_status,
@@ -33,8 +33,8 @@ for (const reviewWorkflow of [false, true]) {
     assert.equal(tool.description.includes('Do not call it on a running task before its completion wakes you.'), !reviewWorkflow);
     assert.ok(tool.description.endsWith('Reading it marks it delivered.'));
     assert.deepEqual(tool.inputSchema, original.result.tools[0].inputSchema);
-    assert.equal(tool.outputSchema.properties.next.const, reviewWorkflow ? WORKFLOW_WAITING_NEXT : original.result.tools[0].outputSchema.properties.next.const);
-    if (!reviewWorkflow) assert.deepEqual(tools, original);
+    assert.equal(tool.outputSchema.properties.next.const, reviewWorkflow ? WORKFLOW_WAITING_NEXT : 'Use the reported status and timeout facts. Apply the following only while the task is starting or running. Completion wakes this thread. Do not wait on it or poll it. Continue other work, and end your turn when none is left.');
+    if (!reviewWorkflow) assert.equal(tool.description, fixture.task_status);
     const toolsOnce = structuredClone(tools); policy.rewriteToolsList(tools); assert.deepEqual(tools, toolsOnce);
 
     const inject = { method: 'thread/inject_items', params: { items: [
@@ -74,18 +74,19 @@ test('unrecognized t3_thread_wait wording is replaced and reported once', () => 
   assert.ok(!events.join(' ').includes(description));
 });
 
-test('known and already-rewritten t3_thread_wait wording does not warn', () => {
+test('repeated delivery is stable even when proxy wording differs from the upstream snapshot', () => {
   const events = [];
   const policy = createPolicy('0.1.10-nightly.20261112.4580', event => events.push(event));
   const tools = { result: { tools: [{ name: 't3_thread_wait', description: "Wait for a thread's run. No `runId`: latest. Idle: at once. " + THREAD_WAIT_END_TURN }] } };
 
   policy.rewriteToolsList(tools);
   assert.match(tools.result.tools[0].description, /preserve task identity and follow the workflow's wait, deadline and recovery rules/);
+  assert.equal(policy.diagnostics().upstreamGuidance['tool.t3_thread_wait'], 'unchanged');
   const afterRewrite = structuredClone(tools);
   policy.rewriteToolsList(tools);
 
   assert.deepEqual(tools, afterRewrite);
-  assert.equal(events.filter(event => event === 'unrecognized_review_guidance').length, 0);
+  assert.equal(policy.diagnostics().upstreamGuidance['tool.t3_thread_wait'], 'changed');
 });
 
 test('disabled and unsupported policies pin t3_thread_wait wording and report drift', () => {
