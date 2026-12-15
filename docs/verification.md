@@ -1,43 +1,60 @@
 # Verification
 
-## Local instruction approval policy
+## Proxy-owned instructions
 
-The policy now selects local wording for identifiable T3 blocks and tool
-descriptions. Earlier entries below record results for previous versions.
-Their observations about passing unfamiliar wording through do not describe
-this policy.
+The local regression suite checks that changes to upstream prose do not
+change delivered instructions for the same settings and operational metadata.
+It covers historical captures, changed and empty fields, extra application
+fields, reinjection, all known tool descriptions, new tool schemas, waiting
+hints, schema annotation removal, whole-field feature attribution, and the
+three independent upstream comparison results.
 
-All 399 automated tests passed locally. Coverage includes changed and extra
-blocks, disabled overrides, unsupported versions, structured and JSON-text
-deferred search, and the independent upstream comparison. Tests verify that
-an extra instruction after the captured Claude append and a changed ACP mode
-heading both trigger a changed comparison. Neither reaches the agent. The
-tests also check separate user messages, ACP mode-only snapshots and rejection
-of malformed ACP framing.
+For each input and output schema, the proxy removes unreviewed `title`,
+`description`, `$comment` and `examples` annotations. It traverses schema
+keywords only. Property names, validation structure, allowed values, `const`,
+`enum`, `default` data and nonprose annotations remain. Removing observed schema
+annotations adds Unknown evidence because they have no baseline. Any Changed
+observation sets the overall comparison to Changed despite that Unknown
+evidence. Waiting-tool `next` guidance continues to use local wording, including
+in matching output-schema literals. Claude append, Claude hook and ACP envelope
+changes are attributed to the whole changed field. The diagnostic does not
+identify a changed sentence or attribute it to every feature carried by that
+field.
 
-Local MCP tests covered fresh mode lookups, JSON and streaming replies,
-wrong threads and request IDs, errors, timeouts and conflicts. Replaying
-the nightly 6106 ACP prompt generator covered all eight combinations of
-Plan or Default mode, browser access and device access. Each retained its
-mode. With a synthetic change to each block, simulated metadata restored
-the mode and the comparison still reported a change.
+Tool titles and `annotations.title` are removed before delivery for known and
+new tools. The observer records the fixed `toolTitle` surface as Unknown. That
+observation contains only its fixed label and status. It never includes a tool
+name or title text. Other comparison surfaces may identify a tool by name.
+Tests cover known and new tools in direct discovery and deferred search. They
+check that nonprose hints and `_meta` remain intact.
 
-Claude Agent SDK 0.3.321 launched the wrapper with a fake CLI and MCP server.
-The CLI received the working directory, both extra directory arguments,
-local instructions and the original user message. The extra launch text was
-absent. The nightly 6106 browser-only hook produced no device instructions.
-Native Claude and Antigravity 1.5.30 initialization checks passed without
-inference.
+The shared review output is the same when T3 text describes native or delegated
+subagents. The local instruction conditions native tools on T3 permission and
+directs agents to use `delegate_task` when native subagents are disabled or
+unavailable. Replaced runtime text with no feedback, on-request feedback or
+automatic feedback produces the same local output. T3's subscription-sharing
+setting can disable native subagents, but the proxy cannot read that setting
+from replaced text. T3's setting-specific `t3_feedback` wording is omitted.
+The proxy does not infer those settings or add a feedback policy.
 
-Isolated Codex 0.177.4 checks used a fake MCP server and a fake model. They
-covered the legacy capture and nightly 5611, including a 5611 run with all
-seven overrides off. Codex retained a new tool and its input schema without
-its upstream description. The diagnostic identified changed descriptions,
-and the next model request omitted an unreviewed instruction added during
-reinjection.
+Explicitly framed runtime and workspace blocks remain opaque and unassessed.
+Their presence makes an otherwise matching comparison report Unknown, while a
+Changed observation still takes precedence. This rule applies across providers
+and changes diagnostics only. Claude append checks cover complete
+`<workspace_folders>` blocks. The observer omits those blocks only for
+comparison, keeps delivery unchanged, and reports Changed if the remaining
+text differs. The reviewed Claude `<runtime_info>` block remains part of its
+append comparison.
 
-These checks did not run the new policy in a live T3 session. Live verification
-is still required before release.
+Isolated checks used Codex 0.177.4 with fake MCP and model responses for
+the legacy capture and nightly 5611. The latter ran with all seven overrides
+enabled and again with all disabled. Claude Agent SDK 0.3.321 used a fake
+CLI and MCP server. Native Claude and Antigravity 1.5.30 completed initialization
+without model inference.
+
+These checks do not establish live compatibility. The new policy still needs
+a live T3 `proxy-check` before release. The remaining sections describe
+previous implementations and verification results.
 
 ## Nightly 6106 guidance
 

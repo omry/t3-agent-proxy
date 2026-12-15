@@ -1,18 +1,18 @@
 # Third-party notices
 
-The original review and PR-wait instruction strings in `src/instructions.mjs` and the guidance fixture
-in `test/fixtures/t3-guidance.json` are derived from
+The original review and PR-wait instructions in
+`test/fixtures/t3-guidance.json` are derived from
 [T3 Code](https://github.com/pingdotgg/t3code), release
 `v0.1.3-nightly.20261025.3655`. Additional guidance fixtures derive from
 `v0.1.3-nightly.20261025.3669` and `v0.1.3` (the same source as
 `v0.1.3-nightly.20261027.3754`). These versions identify fixture provenance;
-fix selection ranges and tested support are recorded separately.
+compatibility ranges and tested support are recorded separately.
 
-The environment-routing strings in `src/instructions.mjs` and
+The environment-routing strings in
 `test/fixtures/t3-environment-guidance-4774.json` also derive from T3 Code
 `v0.1.10-nightly.20261116.4774`, captured from live developer guidance.
 
-The device-routing variant in `src/instructions.mjs` and
+The device-routing instructions in
 `test/fixtures/t3-guidance-5305.json` derive from T3 Code
 `v0.1.13-nightly.20261126.5305`, captured from the installed AppImage.
 
@@ -21,7 +21,7 @@ The handoff, device identifier, and administrator-authentication strings in
 derive from T3 Code `v0.1.14-nightly.20261202.5611`, captured from the installed
 AppImage on 2026-12-03. The fixture records its SHA-256 and partial coverage.
 
-The Claude append boundaries in `src/claude.mjs`, the ToolSearch variant in
+The Claude ToolSearch variant in
 `src/instructions.mjs`, and `test/fixtures/t3-claude-guidance-5611.json` also derive
 from T3 Code nightly 5611. The fixture records its source digest and SDK protocol
 provenance. The wrapper's protocol handling is implemented in this project.
@@ -34,9 +34,10 @@ is implemented in this project; Antigravity is not bundled.
 Additional local templates in `src/instructions.mjs` derive from the T3 Code
 captures under `test/fixtures/` through `v0.1.16-nightly.20261212.6106`.
 The short descriptions in `src/tool-descriptions.json` are proxy summaries.
-The comparison digests refer to descriptions observed in the T3 tool catalog.
+The digests in `src/upstream-snapshots.json` refer to T3 guidance and tool
+descriptions used for comparison.
 
-T3 Code's MIT notice is reproduced below. This project does not bundle T3 Code
+T3 Code's MIT notice is reproduced below. This project does not bundle T3 Code,
 the Codex CLI, Claude Code, or the Claude Agent SDK.
 
 MIT License

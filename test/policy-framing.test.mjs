@@ -7,6 +7,7 @@ import { JsonLines, SseRewrite } from '../src/framing.mjs';
 import { rewriteClientMessage } from '../src/wrapper.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance.json', import.meta.url)));
+const current = JSON.parse(readFileSync(new URL('./fixtures/proxy-tool-descriptions.json', import.meta.url)));
 const { rewriteDeveloperContext, rewriteToolsList } = createPolicy(fixture.sourceVersion.slice(1));
 const context = () => ({ method: 'turn/start', id: 1, params: {
   additionalContext: {
@@ -34,13 +35,13 @@ function decodeCompleteEvent(bytes) {
   return { id, message: JSON.parse(data) };
 }
 
-test('golden T3 developer context: replace one review bullet, preserve everything else', () => {
+test('golden T3 developer context: replace the T3 field, preserve other fields', () => {
   const message = context();
   const before = structuredClone(message);
   rewriteDeveloperContext(message);
-  const oldBullet = fixture.context.split('\n').find(x => x.startsWith('- For independent'));
-  assert.equal(message.params.additionalContext.t3_code_orchestration_01.value,
-    fixture.context.replace(oldBullet, '- ' + REVIEW_GUIDANCE));
+  const value = message.params.additionalContext.t3_code_orchestration_01.value;
+  assert.ok(value.includes(REVIEW_GUIDANCE));
+  assert.equal(value, createPolicy('0.1.3').rewriteContext('t3_code_orchestration_01', 'changed'));
   before.params.additionalContext.t3_code_orchestration_01.value = message.params.additionalContext.t3_code_orchestration_01.value;
   assert.deepEqual(message, before);
   assert.deepEqual(rewriteDeveloperContext(structuredClone(message)), message);
@@ -68,7 +69,7 @@ test('golden tool descriptions retain names and schemas and withhold unknown des
   const before = structuredClone(message);
   rewriteToolsList(message);
   for (let i = 0; i < 2; i++) {
-    assert.ok(message.result.tools[i].description.includes(REVIEW_GUIDANCE));
+    assert.equal(message.result.tools[i].description, current[message.result.tools[i].name]);
     assert.equal(message.result.tools[i].description.includes('prior findings, responses, and unresolved objections'), false);
     before.result.tools[i].description = message.result.tools[i].description;
   }
@@ -156,7 +157,7 @@ test('SSE: split UTF-8 and delimiters, multiline data, comments, ids and unknown
   const json = JSON.stringify(response);
   const raw = Buffer.from(': hé🐈\r\nid: event-1\r\nretry: 2000\r\nevent: message\r\ndata: ' + json.slice(0, 8) + '\r\ndata: ' + json.slice(8) + '\r\n\r\n: heartbeat\n\ndata: not-json\n\n');
   const result = (await collect(new SseRewrite(rewriteToolsList), [...raw].map(x => Buffer.from([x])))).toString();
-  assert.ok(result.includes(REVIEW_GUIDANCE));
+  assert.ok(result.includes(current.delegate_task));
   assert.ok(result.startsWith(': hé🐈\r\nid: event-1\r\nretry: 2000\r\nevent: message\r\n'));
   assert.ok(result.endsWith(': heartbeat\n\ndata: not-json\n\n'));
   assert.deepEqual(await collect(new SseRewrite(x => x), [raw]), raw);
@@ -167,7 +168,7 @@ test('SSE supports mixed line endings and does not dispatch a single CRLF line',
   for (const ending of ['\n\r\n', '\r\n\n', '\r\r\n', '\r\n\r\n']) {
     const raw = Buffer.from(`data: ${response}${ending}: heartbeat\n\n`);
     const result = (await collect(new SseRewrite(rewriteToolsList), [...raw].map(x => Buffer.from([x])))).toString();
-    assert.ok(result.includes(REVIEW_GUIDANCE));
+    assert.ok(result.includes(current.delegate_task));
     assert.ok(result.endsWith(ending + ': heartbeat\n\n'));
   }
   const singleLine = Buffer.from(`data: ${response}\r\n`);
@@ -202,7 +203,7 @@ test('SSE mixed-boundary rewrites remain complete after semantic decoding', asyn
       const decoded = decodeCompleteEvent(await collect(new SseRewrite(rewriteToolsList), chunks));
       assert.equal(decoded.id, id, `${name}/${variant}: event id`);
       const description = decoded.message.result.tools[0].description;
-      assert.ok(description.includes(REVIEW_GUIDANCE), `${name}/${variant}: rewritten guidance`);
+      assert.ok(description.includes(current.delegate_task), `${name}/${variant}: rewritten guidance`);
       assert.equal(description.includes(fixture.delegate_task), false, `${name}/${variant}: original guidance`);
       assert.deepEqual(decoded.message, expected, `${name}/${variant}: rewritten JSON`);
     }
@@ -225,7 +226,7 @@ test('SSE rewrites complete CR-only EOF events and preserves incomplete lines', 
   const fragmented = [...complete].map(byte => Buffer.from([byte]));
   for (const chunks of [[complete], fragmented]) {
     const result = (await collect(new SseRewrite(rewriteToolsList), chunks)).toString();
-    assert.ok(result.includes(REVIEW_GUIDANCE));
+    assert.ok(result.includes(current.delegate_task));
     assert.equal(result.includes(fixture.delegate_task), false);
     assert.ok(result.includes('id: cr-only'));
   }
@@ -257,7 +258,7 @@ test('SSE rewrites complete CR-only EOF events and preserves incomplete lines', 
       return rewriteToolsList(message);
     }), chunks);
     const priorResult = await collect(new SseRewrite(rewriteToolsList), [prior]);
-    assert.ok(result.subarray(0, priorResult.length).toString().includes(REVIEW_GUIDANCE));
+    assert.ok(result.subarray(0, priorResult.length).toString().includes(current.delegate_task));
     assert.deepEqual(result.subarray(priorResult.length), trailing);
     assert.equal(calls, 1);
   }
@@ -270,7 +271,7 @@ test('SSE rewrites complete CR-only EOF events and preserves incomplete lines', 
     splitCrlf.subarray(split + 1, split + 2),
     splitCrlf.subarray(split + 2),
   ])).toString();
-  assert.ok(result.includes(REVIEW_GUIDANCE));
+  assert.ok(result.includes(current.delegate_task));
   assert.ok(result.includes('id: split-crlf'));
 });
 
@@ -279,7 +280,7 @@ test('SSE parses one stream-leading BOM and preserves later BOM bytes', async ()
   const response = JSON.stringify({ id: 12, result: { tools: [{ name: 'delegate_task', description: fixture.delegate_task }] } });
   const leadingData = Buffer.concat([bom, Buffer.from(`data: ${response}\n\n`)]);
   const leadingResult = await collect(new SseRewrite(rewriteToolsList), [...leadingData].map(byte => Buffer.from([byte])));
-  assert.ok(leadingResult.toString().includes(REVIEW_GUIDANCE));
+  assert.ok(leadingResult.toString().includes(current.delegate_task));
   assert.equal(leadingResult.toString().includes(fixture.delegate_task), false);
   assert.deepEqual(leadingResult.subarray(0, 3), bom);
 
@@ -287,7 +288,7 @@ test('SSE parses one stream-leading BOM and preserves later BOM bytes', async ()
   assert.deepEqual(await collect(new SseRewrite(rewriteToolsList), [leadingComment]), leadingComment);
   const leadingEvent = Buffer.concat([bom, Buffer.from(`event: message\ndata: ${response}\n\n`)]);
   const eventResult = await collect(new SseRewrite(rewriteToolsList), [...leadingEvent].map(byte => Buffer.from([byte])));
-  assert.ok(eventResult.toString().includes(REVIEW_GUIDANCE));
+  assert.ok(eventResult.toString().includes(current.delegate_task));
   assert.deepEqual(eventResult.subarray(0, 3), bom);
 
   const doubled = Buffer.concat([bom, bom, Buffer.from(`data: ${response}\n\n`)]);
@@ -297,7 +298,7 @@ test('SSE parses one stream-leading BOM and preserves later BOM bytes', async ()
   const later = Buffer.concat([bom, Buffer.from(`data: ${response}\n\n`)]);
   const firstResult = await collect(new SseRewrite(rewriteToolsList), [first]);
   const combined = await collect(new SseRewrite(rewriteToolsList), [first, later]);
-  assert.ok(combined.subarray(0, firstResult.length).toString().includes(REVIEW_GUIDANCE));
+  assert.ok(combined.subarray(0, firstResult.length).toString().includes(current.delegate_task));
   assert.deepEqual(combined.subarray(firstResult.length), later);
 
   const opaque = Buffer.concat([bom, Buffer.from(`data: ${JSON.stringify({ id: 13, result: { note: '\ufefflater' } })}\n\n`)]);

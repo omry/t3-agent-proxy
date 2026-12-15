@@ -11,8 +11,8 @@ const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(n
 export function createClaudePolicy(overrides, report = () => {}, { requireCharts, requireIssueLinking } = {}) {
   // Claude's SDK carries no T3 version. Do not invent one or claim a version match.
   return createGuidancePolicy({ t3Version: null, requireCharts, requireIssueLinking, fixSet: 'current', tested: false,
-    compatibilityBasis: 'captured Claude guidance; T3 version unavailable',
-    guidanceSourceVersion: '0.1.14-nightly.20261202.5611', provider: 'claude' }, report, overrides);
+    compatibilityBasis: 'Claude SDK does not supply a T3 version',
+    provider: 'claude' }, report, overrides);
 }
 
 // The SDK sends T3 and launch-argument appends as one field. No part of

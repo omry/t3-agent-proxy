@@ -4,10 +4,11 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { startMcpProxy } from '../src/mcp-proxy.mjs';
-import { createPolicy } from '../src/policy.mjs';
+import { createPolicy, WORKFLOW_WAITING_NEXT } from '../src/policy.mjs';
 import { PROXY_CHECK_TOOL, proxyCheckResult } from '../src/diagnostics.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-0.1.3.json', import.meta.url)));
+const fixture6106 = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-6106.json', import.meta.url)));
 const environmentFixture = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-4580.json', import.meta.url)));
 const waitFixture = JSON.parse(readFileSync(new URL('./fixtures/t3-wait-conflicts.json', import.meta.url)));
 
@@ -48,6 +49,28 @@ async function setup(t, overrides, handler) {
   }, ...(message ? { body: JSON.stringify(message) } : {}) });
   return { requests, request };
 }
+
+test('proxy-check separates unassessed runtime metadata from compared instruction surfaces', () => {
+  const policy = createPolicy('0.1.14');
+  policy.rewriteContext('t3_code_runtime', '<runtime_info>private identity</runtime_info>\n\n' + fixture6106.pullRequestInstructions);
+  const report = proxyCheckResult(policy.diagnostics(), { tools: [] });
+  const comparison = report.structuredContent.upstreamComparison;
+  assert.equal(comparison.status, 'unknown');
+  assert.equal(comparison.compared, 1);
+  assert.equal(comparison.scope, 'observed instruction text, tool descriptions, tool titles and schema annotations with reviewed snapshots');
+  assert.deepEqual(comparison.unassessedMetadata, ['runtimeInfo']);
+  assert.deepEqual(comparison.unknown, []);
+  assert.match(report.content[0].text, /Upstream comparison scope: observed instruction text, tool descriptions, tool titles and schema annotations with reviewed snapshots\./);
+  assert.match(report.content[0].text, /Unassessed metadata: runtimeInfo/);
+  assert.doesNotMatch(report.content[0].text, /Upstream comparison unavailable: runtimeInfo/);
+
+  const metadataOnly = createPolicy('0.1.14');
+  metadataOnly.rewriteContext('t3_code_runtime', '<runtime_info>private identity</runtime_info>');
+  const metadataComparison = proxyCheckResult(metadataOnly.diagnostics(), { tools: [] }).structuredContent.upstreamComparison;
+  assert.equal(metadataComparison.status, 'unknown');
+  assert.equal(metadataComparison.compared, 0);
+  assert.deepEqual(metadataComparison.unassessedMetadata, ['runtimeInfo']);
+});
 
 for (const reviewWorkflow of [false, true]) for (const prWaiting of [false, true]) for (const browserRouting of [false, true]) for (const environmentRouting of [false, true]) {
   test(`proxy-check reports actual config and model checklist: review=${reviewWorkflow}, PR=${prWaiting}, browser=${browserRouting}, environment=${environmentRouting}`, async t => {
@@ -192,7 +215,7 @@ test('waiting diagnostic distinguishes absent output schemas from unavailable to
   }
 });
 
-test('proxy-check still fails when a conflicting schema is outside the supported rewrite shape', async t => {
+test('proxy-check compares a composed waiting schema before delivering local guidance', async t => {
   const tools = structuredClone(waitFixture.tools);
   tools[0].outputSchema = { allOf: [tools[0].outputSchema] };
   const { request } = await setup(t, undefined, (_req, res, message) => {
@@ -201,9 +224,11 @@ test('proxy-check still fails when a conflicting schema is outside the supported
   });
   const response = await (await request('POST', { jsonrpc: '2.0', id: 22, method: 'tools/call',
     params: { name: 'proxy-check', arguments: {} } })).json();
-  assert.equal(response.result.structuredContent.delegateWaitingEvidence.status, 'fail');
-  assert.deepEqual(response.result.structuredContent.delegateWaitingEvidence.tools[0].outputSchema, tools[0].outputSchema);
-  assert.ok(response.result.content[0].text.includes('Delegate waiting and recovery: FAIL'));
+  const { delegateWaitingEvidence, upstreamGuidance } = response.result.structuredContent;
+  assert.equal(delegateWaitingEvidence.status, 'unknown');
+  assert.equal(upstreamGuidance.waitingSchema, 'unchanged');
+  assert.equal(delegateWaitingEvidence.tools[0].outputSchema.allOf[0].properties.next.const, WORKFLOW_WAITING_NEXT);
+  assert.doesNotMatch(response.result.content[0].text, /Delegate waiting and recovery: FAIL/);
 });
 
 test('proxy-check detects each unchanged wait surface independently', () => {
@@ -227,9 +252,10 @@ test('disabled waiting override reports preserved conflicts without failing pass
   const evidence = response.result.structuredContent.delegateWaitingEvidence;
   assert.equal(evidence.status, 'disabled');
   assert.equal(evidence.findings.length, 3);
-  assert.deepEqual(evidence.tools, waitFixture.tools.map(tool => ({
-    name: tool.name, description: tool.description, outputSchema: tool.outputSchema ?? null,
-  })));
+  assert.deepEqual(evidence.tools.map(tool => tool.name), waitFixture.tools.map(tool => tool.name));
+  assert.match(evidence.tools[0].outputSchema.properties.next.const, /Do not wait on it or poll it/);
+  assert.match(evidence.tools[1].description, /Do not call it on a running task/);
+  assert.match(evidence.tools[2].description, /with `next` end your turn/);
   assert.ok(!response.result.content[0].text.includes('Delegate waiting and recovery: FAIL'));
 });
 
@@ -313,7 +339,7 @@ test('new nightlies use open-ended support without an exact-version coverage war
   assert.equal(result.structuredContent.tested, false);
   assert.ok(result.structuredContent.observations.reviewWorkflow.rewrites > 0);
   assert.ok(result.structuredContent.observations.prWaiting.rewrites > 0);
-  assert.deepEqual(events, ['t3_fixset_current', 'guidance_rewritten', 'guidance_rewritten']);
+  assert.deepEqual(events, ['t3_fixset_current', 'guidance_rewritten', 'guidance_rewritten', 'guidance_rewritten']);
   const text = result.content[0].text;
   assert.ok(text.includes('T3 version: 0.1.4-nightly.20261027.3783'));
   assert.ok(text.includes('Compatibility: assumed compatible through the latest matching version range.'));

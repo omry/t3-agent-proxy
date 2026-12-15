@@ -29,7 +29,8 @@ for (const devices of [false, true]) test(`Claude replaces the entire SDK append
   for (const required of [REVIEW_GUIDANCE, DELEGATE_WAITING_GUIDANCE, BROWSER_ROUTING_GUIDANCE, PR_WAITING_GUIDANCE,
     fixture.background, fixture.sendToUser]) assert.ok(result.includes(required), required);
   assert.doesNotMatch(result, /sudo -S|sudo password|These rules override memory/);
-  assert.equal(result.includes(CLAUDE_DEVICE_TOOL_SEARCH), devices);
+  assert.ok(result.includes(CLAUDE_DEVICE_TOOL_SEARCH));
+  assert.match(result, /only if the corresponding T3 tools are available/);
   assert.equal(rewriteClaudeAppend(result, policy), result);
   const baseline = rewriteClaudeAppend(fixture.appendSystemPrompt, policy);
   for (const input of ['private rule', 'private rule' + original, original + '\n\nprivate rule',
@@ -43,12 +44,79 @@ for (const devices of [false, true]) test(`Claude replaces the entire SDK append
   }
 });
 
+test('Claude append comparison treats complete workspace frames as unassessed metadata', () => {
+  const base = fixture.appendSystemPrompt;
+  const section = '## T3 Code orchestration';
+  const insertWorkspace = (value, directory, heading = section, newline = '\n') => {
+    const marker = `${newline}${newline}${heading}`;
+    const frame = [
+      '<workspace_folders>',
+      '- Your working directory: /work/main',
+      `- shared (folder): ${directory}`,
+      '</workspace_folders>',
+    ].join(newline);
+    assert.ok(value.includes(marker));
+    return value.replace(marker, `${newline}${newline}${frame}${newline}${newline}${heading}`);
+  };
+  const workspaceOnly = '<workspace_folders>\n- shared (folder): /private/workspace\n</workspace_folders>';
+  const expected = rewriteClaudeAppend(base, createClaudePolicy());
+  const withOneFrame = insertWorkspace(base, '/private/workspace');
+  const withSeveralFrames = insertWorkspace(
+    insertWorkspace(base, '/private/first'), '/private/second', '### Visuals and preview',
+  );
+  const crlf = insertWorkspace(base.replaceAll('\n', '\r\n'), '/private/crlf', section, '\r\n');
+  const prepended = '<workspace_folders>\nprivate workspace prose\n</workspace_folders>\n\n' + base;
+  const appended = base + '\n\n<workspace_folders>\nprivate workspace prose\n</workspace_folders>';
+
+  for (const input of [withOneFrame, withSeveralFrames, crlf, prepended, appended, workspaceOnly]) {
+    const policy = createClaudePolicy();
+    assert.equal(rewriteClaudeAppend(input, policy), expected);
+    const comparison = proxyCheckResult(policy.diagnostics(), { tools: [] }).structuredContent.upstreamComparison;
+    assert.equal(comparison.status, 'unknown');
+    assert.deepEqual(comparison.changed, []);
+    assert.deepEqual(comparison.unknown, ['claudeAppend']);
+    assert.ok(comparison.unassessedMetadata.includes('workspace'));
+    assert.doesNotMatch(JSON.stringify(policy.diagnostics()), /private\/(?:workspace|first|second|crlf)/);
+    const drift = proxyCheckResult(policy.diagnostics(), { tools: [] }).structuredContent.guidelineDrift;
+    assert.equal(drift.surfaces.filter(surface => surface.includes('claudeAppend')).length, 0);
+  }
+
+  const changedText = base.replace('Ordinary coding tasks need no T3 tools.', 'Ordinary coding tasks need T3 tools.');
+  assert.notEqual(changedText, base);
+  const mixed = insertWorkspace(changedText, '/private/mixed');
+  const changedPolicy = createClaudePolicy();
+  assert.equal(rewriteClaudeAppend(mixed, changedPolicy), expected);
+  const mixedComparison = proxyCheckResult(changedPolicy.diagnostics(), { tools: [] }).structuredContent.upstreamComparison;
+  assert.equal(mixedComparison.status, 'changed');
+  assert.deepEqual(mixedComparison.changed, ['claudeAppend']);
+  assert.ok(mixedComparison.unassessedMetadata.includes('workspace'));
+  assert.ok(proxyCheckResult(changedPolicy.diagnostics(), { tools: [] }).structuredContent.guidelineDrift.surfaces
+    .some(surface => surface.includes('claudeAppend')));
+
+  const changedRuntime = insertWorkspace(base.replace('Link every other file', 'Link no files'), '/private/runtime');
+  const runtimePolicy = createClaudePolicy();
+  assert.equal(rewriteClaudeAppend(changedRuntime, runtimePolicy), expected);
+  const runtimeComparison = proxyCheckResult(runtimePolicy.diagnostics(), { tools: [] }).structuredContent.upstreamComparison;
+  assert.equal(runtimeComparison.status, 'changed');
+  assert.deepEqual(runtimeComparison.changed, ['claudeAppend']);
+  assert.ok(runtimeComparison.unassessedMetadata.includes('workspace'));
+
+  const malformedClose = insertWorkspace(base, '/private/malformed')
+    .replace('</workspace_folders>', '</workspace_folders broken>');
+  const malformedPolicy = createClaudePolicy();
+  rewriteClaudeAppend(malformedClose, malformedPolicy);
+  const malformedComparison = proxyCheckResult(malformedPolicy.diagnostics(), { tools: [] }).structuredContent.upstreamComparison;
+  assert.equal(malformedComparison.status, 'changed');
+  assert.deepEqual(malformedComparison.changed, ['claudeAppend']);
+  assert.deepEqual(malformedComparison.unassessedMetadata, []);
+});
+
 test('disabled overrides still deliver local standard instructions for the full Claude append', () => {
   const policy = createClaudePolicy(Object.fromEntries(Object.keys(DEFAULT_OVERRIDES).map(key => [key, false])));
   const standard = rewriteClaudeAppend(fixture.appendSystemPromptWithDevices, policy);
   const changed = rewriteClaudeAppend('new upstream wording', policy);
   assert.equal(changed, rewriteClaudeAppend(fixture.appendSystemPrompt, policy));
-  assert.ok(!changed.includes(CLAUDE_DEVICE_TOOL_SEARCH));
+  assert.equal(changed, standard);
   assert.ok(standard.includes(codexFixture.originalReviewText));
   assert.ok(standard.includes(CLAUDE_DEVICE_TOOL_SEARCH));
   assert.doesNotMatch(standard, /new upstream wording/);
@@ -60,13 +128,14 @@ test('Claude browser-only SubagentStart registration does not imply device acces
   const first = init(fixture.appendSystemPrompt + '\n## T3 Code browser\nunknown browser text');
   first.request.hooks = { SubagentStart: [{ hookCallbackIds: ['browser'] }] };
   r.rewriteInput(first);
-  assert.doesNotMatch(first.request.appendSystemPrompt, /## T3 Code devices|unknown browser text/);
+  assert.doesNotMatch(first.request.appendSystemPrompt, /unknown browser text/);
   r.rewriteOutput({ type: 'control_request', request_id: 'browser-hook', request: { subtype: 'hook_callback',
     callback_id: 'browser', input: { hook_event_name: 'SubagentStart' } } });
   const hook = { hookEventName: 'SubagentStart', additionalContext: '## T3 Code browser\nunknown browser text' };
   r.rewriteInput({ type: 'control_response', response: { subtype: 'success', request_id: 'browser-hook',
     response: { hookSpecificOutput: hook } } });
-  assert.equal(hook.additionalContext, '');
+  assert.equal(hook.additionalContext, createClaudePolicy().claudeHook(fixture.devices));
+  assert.match(hook.additionalContext, /only if the corresponding T3 tools are available/);
   assert.equal(policy.diagnostics().upstreamGuidance.claudeHook, 'changed');
   assert.doesNotMatch(JSON.stringify(policy.diagnostics()), /unknown browser text/);
 });
@@ -170,6 +239,8 @@ test('Claude configuration is separate, requires no Codex executable, and reject
 test('Claude diagnostics disclose unavailable T3 version and preserve manual evidence requirements', () => {
   const report = proxyCheckResult(createClaudePolicy().diagnostics(), { tools: [] });
   assert.equal(report.structuredContent.t3Version, null);
+  assert.equal(report.structuredContent.compatibility, 'content-guarded');
+  assert.match(report.structuredContent.checklist, /compatibility as content-guarded/);
   assert.equal(report.structuredContent.provider, 'claude');
   assert.equal(report.structuredContent.tested, false);
   assert.equal(report.structuredContent.delegateWaitingEvidence.status, 'unknown');

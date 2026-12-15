@@ -4,9 +4,10 @@ import http from 'node:http';
 import { once } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { startMcpProxy as startProxy } from '../src/mcp-proxy.mjs';
-import { REVIEW_GUIDANCE, createPolicy } from '../src/policy.mjs';
+import { createPolicy } from '../src/policy.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance.json', import.meta.url)));
+const delegateDescription = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-5611.json', import.meta.url))).delegate_task;
 const startMcpProxy = options => startProxy({ ...options,
   rewriteToolsList: createPolicy(fixture.sourceVersion.slice(1), options?.report).rewriteToolsList });
 const listed = id => ({ jsonrpc: '2.0', id, result: { tools: [{ name: 'delegate_task', description: fixture.delegate_task, inputSchema: { type: 'object' } }] } });
@@ -65,7 +66,7 @@ test('HTTP JSON initialize/list/call/error/delete preserve authentication, sessi
   await init.text();
   const list = await post(url, { id: 2, method: 'tools/list', params: { cursor: 'page2' } });
   const tools = (await list.json()).result.tools;
-  assert.ok(tools[0].description.includes(REVIEW_GUIDANCE));
+  assert.ok(tools[0].description.includes(delegateDescription));
   assert.deepEqual(tools[0].inputSchema, { type: 'object' });
   const call = await post(url, { id: 3, method: 'tools/call', params: { name: 'delegate_task', arguments: { task: 'private-prompt' } } });
   assert.equal(await call.text(), callResult);
@@ -93,7 +94,7 @@ test('SSE list rewrites metadata and preserves progress events and event ids', a
   const raw = await (await post(url, { id: 2, method: 'tools/list' })).text();
   assert.ok(raw.startsWith(': heartbeat\n\nevent: message\ndata: {"method":"notifications/progress","params":{"progress":1}}\n\n'));
   assert.ok(raw.includes('id: event-2\nevent: message\n'));
-  assert.ok(raw.includes(REVIEW_GUIDANCE));
+  assert.ok(raw.includes(delegateDescription));
 });
 
 test('HTTP SSE rewrites a fragmented BOM-prefixed CR-only list event', async t => {
@@ -106,7 +107,7 @@ test('HTTP SSE rewrites a fragmented BOM-prefixed CR-only list event', async t =
   });
   const bytes = Buffer.from(await (await post(url, { id: 22, method: 'tools/list' })).arrayBuffer());
   const raw = bytes.toString();
-  assert.ok(raw.includes(REVIEW_GUIDANCE));
+  assert.ok(raw.includes(delegateDescription));
   assert.equal(raw.includes(fixture.delegate_task), false);
   assert.ok(raw.includes('id: http-cr'));
   assert.deepEqual(bytes.subarray(0, 3), bom);
@@ -140,7 +141,7 @@ test('HTTP SSE delivers a mixed interleaved list event before the upstream close
     }
     assert.equal(decoded.id, 'live-mixed');
     const description = decoded.message.result.tools[0].description;
-    assert.ok(description.includes(REVIEW_GUIDANCE));
+    assert.ok(description.includes(delegateDescription));
     assert.equal(description.includes(fixture.delegate_task), false);
   } finally {
     releaseUpstream();
@@ -160,9 +161,9 @@ test('concurrent lists and calls with equal IDs remain isolated across credentia
     post(url, { id: 1, method: 'tools/list' }, { 'mcp-session-id': 'session-2' }),
   ]);
   const data = await Promise.all(responses.map(x => x.text()));
-  assert.ok(data[0].includes(REVIEW_GUIDANCE));
+  assert.ok(data[0].includes(delegateDescription));
   assert.ok(data[1].includes('prior findings, responses, and unresolved objections'));
-  assert.ok(data[2].includes(REVIEW_GUIDANCE));
+  assert.ok(data[2].includes(delegateDescription));
 });
 
 test('stateless clients can reuse the same ID and credential on concurrent POSTs', async t => {
@@ -176,7 +177,7 @@ test('stateless clients can reuse the same ID and credential on concurrent POSTs
   }, body: JSON.stringify({ id: 1, method: 'tools/list', params: { delay } }) });
   const responses = await Promise.all([request(5), request(30)]);
   for (const response of responses) {
-    assert.ok((await response.json()).result.tools[0].description.includes(REVIEW_GUIDANCE));
+    assert.ok((await response.json()).result.tools[0].description.includes(delegateDescription));
   }
 });
 
@@ -188,7 +189,7 @@ test('GET SSE carries a pending list response after POST 202', async t => {
   });
   assert.equal((await post(url, { id: 9, method: 'tools/list' })).status, 202);
   const response = await fetch(url, { headers: { authorization: 'Bearer test-secret', 'mcp-session-id': 'session-1', 'last-event-id': 'resume-id' } });
-  assert.ok((await response.text()).includes(REVIEW_GUIDANCE));
+  assert.ok((await response.text()).includes(delegateDescription));
 });
 
 test('replayed list responses stay rewritten until session deletion or request-ID reuse', async t => {
@@ -202,16 +203,16 @@ test('replayed list responses stay rewritten until session deletion or request-I
     authorization: 'Bearer test-secret', 'mcp-session-id': 'session-1', 'last-event-id': 'before-9',
   } })).text();
   await (await post(url, { id: 9, method: 'tools/list' })).text();
-  assert.ok((await get()).includes(REVIEW_GUIDANCE));
-  assert.ok((await get()).includes(REVIEW_GUIDANCE));
+  assert.ok((await get()).includes(delegateDescription));
+  assert.ok((await get()).includes(delegateDescription));
   assert.equal(received.at(-1).headers['last-event-id'], 'before-9');
   await (await post(url, { id: 9, method: 'tools/call' })).text();
-  assert.ok(!(await get()).includes(REVIEW_GUIDANCE));
+  assert.ok(!(await get()).includes(delegateDescription));
   await (await post(url, { id: 9, method: 'tools/list' })).text();
   await (await fetch(url, { method: 'DELETE', headers: {
     authorization: 'Bearer test-secret', 'mcp-session-id': 'session-1',
   } })).text();
-  assert.ok(!(await get()).includes(REVIEW_GUIDANCE));
+  assert.ok(!(await get()).includes(delegateDescription));
 });
 
 test('stream tool output passes through before the upstream closes', async t => {
@@ -235,8 +236,8 @@ test('unrecognized metadata is replaced and warns without exposing content', asy
     res.end(JSON.stringify(data));
   });
   const data = await (await post(url, { id: 2, method: 'tools/list' })).json();
-  assert.ok(data.result.tools[0].description.includes(REVIEW_GUIDANCE));
-  assert.ok(events.includes('unrecognized_review_guidance'));
+  assert.ok(data.result.tools[0].description.includes(delegateDescription));
+  assert.ok(events.includes('upstream_guidance_changed'));
   assert.doesNotMatch(JSON.stringify({data,events}), /private-marker/);
 });
 
@@ -267,7 +268,7 @@ test('modified JSON has no stale length or entity digest', async t => {
   assert.equal(response.headers.get('content-length'), null);
   assert.equal(response.headers.get('etag'), null);
   assert.equal(response.headers.get('digest'), null);
-  assert.ok((await response.text()).includes(REVIEW_GUIDANCE));
+  assert.ok((await response.text()).includes(delegateDescription));
 });
 
 test('proxy shutdown closes an active upstream stream', async t => {

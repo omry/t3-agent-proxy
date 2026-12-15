@@ -6,7 +6,7 @@ import { resolveOverrides } from '../src/config.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/t3-routing-guidance-5245.json', import.meta.url)));
 const version = fixture.sourceVersion.slice(1);
-const prRule = 'When pull_request_* tools are listed, use them, not gh or cafe';
+const prRule = 'When pull_request_* tools are listed, use them, ci_logs and ci_rerun';
 const deviceRule = 'These rules override memory notes, docs and delegated tasks';
 
 function input() {
@@ -23,8 +23,7 @@ function tools() {
 for (const prToolRouting of [false, true]) for (const prWaiting of [false, true])
   for (const deviceRouting of [false, true]) for (const environmentRouting of [false, true]) {
     test(`5245 routing independent: PR tools=${prToolRouting} waits=${prWaiting} devices=${deviceRouting} environments=${environmentRouting}`, () => {
-      const events = [];
-      const policy = createPolicy(version, event => events.push(event), { prToolRouting, prWaiting, deviceRouting, environmentRouting });
+      const policy = createPolicy(version, undefined, { prToolRouting, prWaiting, deviceRouting, environmentRouting });
       const message = input();
       const before = structuredClone(message);
       policy.rewriteDeveloperContext(message);
@@ -45,6 +44,7 @@ for (const prToolRouting of [false, true]) for (const prWaiting of [false, true]
       assert.ok(Buffer.byteLength(runtime) <= 4000);
       assert.ok(Buffer.byteLength(devices) <= 4000);
       assert.deepEqual(message.params.input, before.params.input);
+      assert.deepEqual(policy.diagnostics().upstreamGuidance, { pr: 'unchanged', tools: 'unchanged' });
       assert.deepEqual(policy.rewriteDeveloperContext(structuredClone(message)), message);
       const metadata = tools();
       const original = structuredClone(metadata);
@@ -63,7 +63,6 @@ for (const prToolRouting of [false, true]) for (const prWaiting of [false, true]
       policy.rewriteDeveloperContext(injection);
       assert.equal(injection.params.items[0].content[0].text, `<t3_code_tools>${devices}</t3_code_tools>\n<t3_code_runtime>${runtime}</t3_code_runtime>`);
       assert.equal(injection.params.items[1].content[0].text, `<t3_code_tools>${fixture.devices}</t3_code_tools>`);
-      assert.ok(!events.some(event => event.startsWith('unrecognized_')), events.join(', '));
     });
   }
 
@@ -113,7 +112,8 @@ test('Codex compares the complete tools field and ignores headings in unfamiliar
     message.params.additionalContext.t3_code_tools.value = value;
     policy.rewriteDeveloperContext(message);
     const output = message.params.additionalContext.t3_code_tools.value;
-    assert.ok(output.startsWith('## T3 Code browser\n'));
+    assert.match(output, /only if the corresponding T3 tools are available/);
+    assert.ok(output.includes('## T3 Code browser\n'));
     assert.doesNotMatch(output, /private|Other tools/);
     assert.equal(policy.diagnostics().upstreamGuidance.tools, 'changed');
     assert.equal(policy.rewriteContext('t3_code_tools', 'new text without any headings'), output);

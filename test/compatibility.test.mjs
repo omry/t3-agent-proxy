@@ -91,34 +91,20 @@ for (const fixture of fixtures) {
     test(`${sourceVersion}: selected fix preserves unrelated context, schemas and tool metadata`, () => {
       const policy = createPolicy(sourceVersion.slice(1));
       const sections = fixture.sections ?? [fixture.context];
-      const original = fixture.originalReviewText ?? fixture.context.split('\n').find(line => line.startsWith('- For independent'));
-      const replacement = fixture.originalReviewText ? REVIEW_GUIDANCE : '- ' + REVIEW_GUIDANCE;
       const context = Object.fromEntries(sections.map((value, i) =>
         [`t3_code_orchestration_${String(i + 1).padStart(2, '0')}`, { kind: 'application', value }]));
       context.t3_code_orchestration_99 = { kind: 'untrusted', value: fixture.context };
       const message = { method: 'turn/start', params: { additionalContext: structuredClone(context), input: [fixture.context] } };
       policy.rewriteDeveloperContext(message);
-      assert.equal(message.params.additionalContext.t3_code_orchestration_01.value, fixture.context.replace(original, replacement)
-        .replace('Fix small review findings yourself; start no delegate for them.', REVIEW_FIXER_GUIDANCE)
-        .replace("Follow a running delegate's `next`. Do not poll it (`task_status`, `sleep`, watchers, Monitor, ScheduleWakeup).", DELEGATE_WAITING_GUIDANCE));
-      const expected = structuredClone(context);
-      expected.t3_code_orchestration_01.value = message.params.additionalContext.t3_code_orchestration_01.value;
-      for (const [key, entry] of Object.entries(context)) {
-        if (entry.value.includes('Another machine: `t3_environment_links`')) {
-          expected[key].value = message.params.additionalContext[key].value;
-          assert.ok(message.params.additionalContext[key].value.includes(ENVIRONMENT_ROUTING_GUIDANCE));
-          assert.ok(message.params.additionalContext[key].value.includes('environmentId'));
-          assert.ok(message.params.additionalContext[key].value.includes('threadId'));
-          assert.ok(!message.params.additionalContext[key].value.includes('Another machine: `t3_environment_links`'));
-        }
-        if (!entry.value.includes('names a page or tab')) continue;
-        const rewritten = message.params.additionalContext[key].value;
-        assert.ok(rewritten.includes('authenticated API, CLI, or connector'));
-        assert.ok(!rewritten.includes('names a page or tab'));
-        assert.equal(rewritten.split('\n\n')[0], entry.value.split('\n\n')[0]);
-        expected[key].value = rewritten;
+      const delivered = message.params.additionalContext;
+      const review = delivered.t3_code_orchestration_01.value;
+      for (const rule of [REVIEW_GUIDANCE, REVIEW_FIXER_GUIDANCE, DELEGATE_WAITING_GUIDANCE]) assert.ok(review.includes(rule));
+      if (sections.length > 1) {
+        assert.ok(delivered.t3_code_orchestration_02.value.includes(ENVIRONMENT_ROUTING_GUIDANCE));
+        assert.match(delivered.t3_code_orchestration_03.value, /authenticated API, CLI, or connector/);
       }
-      assert.deepEqual(message.params.additionalContext, expected);
+      assert.deepEqual(delivered.t3_code_orchestration_99, context.t3_code_orchestration_99);
+      assert.equal(policy.diagnostics().upstreamGuidance.review, 'unchanged');
       assert.deepEqual(message.params.input, [fixture.context]);
       const once = structuredClone(message);
       assert.deepEqual(policy.rewriteDeveloperContext(message), once);
@@ -127,24 +113,18 @@ for (const fixture of fixtures) {
         return { role: 'developer', type: 'message', content: [{ type: 'input_text', text: `<${tag}>${value}</${tag}>` }] };
       }) } };
       policy.rewriteDeveloperContext(reinject);
-      assert.ok(reinject.params.items[0].content[0].text.includes(REVIEW_GUIDANCE));
-      assert.ok(!reinject.params.items[0].content[0].text.includes(original));
-      const environmentIndex = sections.findIndex(value => value.includes('Another machine: `t3_environment_links`'));
-      if (environmentIndex >= 0) {
-        const environmentTag = `<t3_code_orchestration_${String(environmentIndex + 1).padStart(2, '0')}>`;
-        assert.ok(reinject.params.items[environmentIndex].content[0].text.includes(ENVIRONMENT_ROUTING_GUIDANCE));
-        assert.ok(reinject.params.items[environmentIndex].content[0].text.startsWith(environmentTag));
+      for (const [i, item] of reinject.params.items.entries()) {
+        const tag = 't3_code_orchestration_0' + (i + 1);
+        assert.equal(item.content[0].text, `<${tag}>${delivered[tag].value}</${tag}>`);
       }
       const tools = { result: { tools: ['delegate_task', 't3_thread_send'].map(name => ({
         name, description: fixture[name], inputSchema: { type: 'object', properties: { keep: { type: 'string' } } },
       })) } };
       const before = structuredClone(tools);
       policy.rewriteToolsList(tools);
-      if (fixture.toolDescriptionsUnchanged) assert.deepEqual(tools, before);
-      else for (let i = 0; i < 2; i++) {
-        assert.ok(tools.result.tools[i].description.includes(REVIEW_GUIDANCE));
-        assert.deepEqual(tools.result.tools[i].inputSchema, before.result.tools[i].inputSchema);
-      }
+      const current = JSON.parse(readFileSync(new URL('./fixtures/proxy-tool-descriptions.json', import.meta.url)));
+      for (const tool of before.result.tools) tool.description = current[tool.name];
+      assert.deepEqual(tools, before);
     });
   }
 }

@@ -19,25 +19,23 @@ const adapters = {
 for (const [adapter, makePolicy] of Object.entries(adapters)) {
   for (const prWaiting of [false, true]) for (const prToolRouting of [false, true]) {
     test(`5851 ${adapter}: independent PR waiting=${prWaiting} and tool routing=${prToolRouting}`, () => {
-      const events = [];
-      const policy = makePolicy({ prWaiting, prToolRouting }, event => events.push(event));
+      const policy = makePolicy({ prWaiting, prToolRouting }, undefined);
       const output = policy.rewriteContext('t3_code_runtime', prefix + source);
       assert.equal(output.includes(PR_WAITING_GUIDANCE), prWaiting);
       assert.equal(output.includes('Call watch_pull_request when asked'), !prWaiting);
       assert.equal(output.includes('For PR waits, no sleep'), !prWaiting);
       assert.equal(output.includes(PR_TOOL_ROUTING_GUIDANCE), prToolRouting);
-      assert.equal(output.includes(originalRouting), !prToolRouting);
-      assert.ok(output.startsWith(prefix + source.split(' Call watch_pull_request')[0]));
+      assert.doesNotMatch(output, /model-1/);
+      assert.ok(!output.includes(originalRouting));
+      assert.equal(output.includes('not forge CLIs'), !prToolRouting);
+      assert.ok(output.includes(source.split(' Call watch_pull_request')[0]));
       assert.ok(output.endsWith(source.slice(source.indexOf('\nIf available, call link_issue'))));
       for (const preserved of ['Finish any needed branch update and push first',
         'Delegated children never watch', 'Before handback, call unwatch_pull_request',
         'pull_request_create links for you.']) assert.ok(output.includes(preserved));
-      if (!prWaiting) assert.equal(output, prefix + (prToolRouting
-        ? source.replace(originalRouting, PR_TOOL_ROUTING_GUIDANCE) : source));
+      assert.equal(output, policy.rewriteContext('t3_code_runtime', source));
       assert.ok(Buffer.byteLength(output) <= 4000);
       assert.equal(policy.rewriteContext('t3_code_runtime', output), output);
-      assert.ok(!events.includes('unrecognized_pr_wait_guidance'));
-      assert.ok(!events.includes('unrecognized_pr_tool_routing_guidance'));
     });
   }
 

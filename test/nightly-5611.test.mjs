@@ -20,13 +20,13 @@ const context = () => ({
 
 for (const enabled of [false, true]) {
   test(`5611 captured guidance, all overrides ${enabled ? 'enabled' : 'disabled'}`, () => {
-    const events = [];
     const overrides = Object.fromEntries(Object.keys(DEFAULT_OVERRIDES).map(name => [name, enabled]));
-    const policy = createPolicy(version, event => events.push(event), overrides);
+    const policy = createPolicy(version, undefined, overrides);
     const original = context();
     const message = { method: 'turn/start', params: { additionalContext: structuredClone(original) } };
     policy.rewriteDeveloperContext(message);
     const actual = message.params.additionalContext;
+    assert.deepEqual(Object.values(policy.diagnostics().upstreamGuidance), Array(5).fill('unchanged'));
     for (const text of [REVIEW_GUIDANCE, REVIEW_FIXER_GUIDANCE, DELEGATE_WAITING_GUIDANCE]) {
       assert.equal(actual.t3_code_orchestration_01.value.includes(text), enabled);
     }
@@ -59,14 +59,14 @@ for (const enabled of [false, true]) {
     const beforeTools = structuredClone(tools);
     policy.rewriteToolsList(tools);
     for (const [i, tool] of tools.result.tools.entries()) {
-      const neutral = ['delegate_task', 't3_thread_send', 'request_secret'].includes(tool.name);
-      assert.equal(tool.description !== beforeTools.result.tools[i].description, enabled && !neutral);
+      const neutral = ['delegate_task', 'request_secret'].includes(tool.name);
+      assert.equal(tool.description !== beforeTools.result.tools[i].description,
+        tool.name === 't3_thread_send' || (enabled && !neutral));
       beforeTools.result.tools[i].description = tool.description;
     }
     assert.deepEqual(tools, beforeTools);
     assert.deepEqual(policy.rewriteToolsList(structuredClone(tools)), tools);
-    if (!enabled) assert.deepEqual(actual, original);
-    assert.ok(!events.some(event => event.startsWith('unrecognized_')), events.join(', '));
+    assert.match(actual.t3_code_tools.value, /only if the corresponding T3 tools are available/);
   });
 }
 
@@ -106,7 +106,7 @@ test('unknown sudo guidance is omitted while user and untrusted text stays uncha
       policy.rewriteDeveloperContext(message);
       before.params.additionalContext.t3_code_orchestration_08.value = '';
       assert.deepEqual(message, before);
-      assert.ok(events.includes('upstream_guidance_changed'));
+      assert.equal(policy.diagnostics().upstreamGuidance.extraOrchestration, 'unknown');
       assert.ok(!events.join(' ').includes('private changed rule'));
       const tag = `<t3_code_orchestration_08>${original}</t3_code_orchestration_08>`;
       const injection = { method: 'thread/inject_items', params: { items: [
@@ -120,7 +120,7 @@ test('unknown sudo guidance is omitted while user and untrusted text stays uncha
   }
 });
 
-test('sudo matcher handles moved sections and CRLF without changing neighboring lines', () => {
+test('moved sections with known credential wording cannot activate instructions', () => {
   for (const ending of ['\n', '\r\n']) {
     const original = fixture.sections[1].replaceAll('\n', ending);
     const policy = createPolicy(version, () => {}, { environmentRouting: false });
@@ -129,10 +129,8 @@ test('sudo matcher handles moved sections and CRLF without changing neighboring 
     } } };
     policy.rewriteDeveloperContext(message);
     const output = message.params.additionalContext.t3_code_orchestration_08.value;
-    assert.ok(!output.includes(sudoLine));
-    assert.ok(output.includes(remainingCredentialLine));
-    const unchanged = text => text.split(/\r?\n/).filter(line => !/^- A login, token, PIN/.test(line));
-    assert.deepEqual(unchanged(output), unchanged(original));
+    assert.equal(output, '');
+    assert.ok(policy.rewriteContext('t3_code_orchestration_02', original).includes(remainingCredentialLine));
   }
 });
 
@@ -157,9 +155,9 @@ test('mixed known and changed sudo lines use only the local template', () => {
       t3_code_orchestration_02: { kind: 'application', value },
     } } };
     policy.rewriteDeveloperContext(message);
-    const output = message.params.additionalContext.t3_code_orchestration_02.value.split(ending);
+    const output = message.params.additionalContext.t3_code_orchestration_02.value.split('\n');
     assert.ok(output.includes(remainingCredentialLine));
-    assert.doesNotMatch(output.join(ending), /Additional new policy|An unrelated rule|sudo password/);
+    assert.doesNotMatch(output.join('\n'), /Additional new policy|An unrelated rule|sudo password/);
     assert.ok(events.includes('unrecognized_sudo_authentication_guidance'));
     assert.ok(!events.join(' ').includes('Additional new policy.'));
     assert.deepEqual(policy.rewriteDeveloperContext(structuredClone(message)), message);
@@ -169,7 +167,7 @@ test('mixed known and changed sudo lines use only the local template', () => {
     }] } };
     policy.rewriteDeveloperContext(injection);
     assert.equal(injection.params.items[0].content[0].text,
-      `<t3_code_orchestration_02>${output.join(ending)}</t3_code_orchestration_02>`);
+      `<t3_code_orchestration_02>${output.join('\n')}</t3_code_orchestration_02>`);
   }
 });
 

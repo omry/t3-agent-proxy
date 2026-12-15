@@ -7,8 +7,8 @@ Antigravity has a separate [ACP adapter candidate](antigravity.md).
 
 The project and npm package are named `t3-agent-proxy`. The executable names
 remain `t3-claude-proxy` and `t3-codex-proxy`, with separate provider configuration.
-The renamed package has not been published. A live Claude check has passed;
-see [verification evidence](verification.md) for its scope and qualifications.
+An earlier policy passed a live Claude check.
+See [verification evidence](verification.md) for its scope and qualifications.
 
 ## Local setup
 
@@ -79,28 +79,30 @@ and correlated `SubagentStart` guidance returned by T3's hook callback.
 Normal CLI invocations, version probes, user messages and separately supplied
 system prompts pass through.
 
-The proxy compares the complete `appendSystemPrompt` field with reviewed
-snapshots and replaces it with local instructions. T3 gives custom launch
-appends and workspace details in this field no separate author markers.
-Both are omitted, and either can cause a changed comparison. Send essential
-custom instructions in a separate user message.
+The proxy compares the `appendSystemPrompt` field with reviewed snapshots and
+replaces it with local instructions. T3 can include custom launch appends and
+workspace details in this field. Complete `<workspace_folders>` blocks are
+unassessed metadata. The observer omits these blocks only for comparison. A
+metadata-only difference reports Unknown. A change in the remaining text
+reports Changed. The reviewed `<runtime_info>` block stays in the comparison,
+including its file-linking instructions. Send essential custom instructions
+in a separate user message.
 
 The wrapper preserves the SDK working directory and each `--add-dir`
 argument. These paths may include attachments and manually added directories.
 Folders inside the workspace root may be absent. The proxy does not use the
 arguments to reconstruct a project folder list.
 
-T3 can register `SubagentStart` for browser access alone. Registration only
-identifies which callbacks belong to the hook. The proxy supplies local
-device guidance only for a complete reviewed match in the append or callback.
-It omits device guidance from unfamiliar appends and clears unfamiliar hook
-context, including unreviewed combinations of browser and device instructions.
+The SDK initialize append and correlated `SubagentStart` callbacks receive
+local browser and device guidance that applies only when the tools are
+available. Callback registration identifies a hook. Neither registration
+nor upstream wording establishes device access.
 
-The SDK does not supply T3's version on this boundary. Claude diagnostics report
-the version as unknown and compatibility as guarded by captured guidance.
-They do not claim a matching nightly range or exact-version/live support.
-The model must inspect
-its actual context before declaring any compatibility check passed.
+The SDK does not supply T3's version on this boundary. Diagnostics report
+the version as unknown. The `content-guarded` compatibility label means the
+proxy replaces T3 instruction fields with local text. It gives no version
+guarantee. The model must inspect its actual context before declaring any
+compatibility check passed.
 
 Codex-specific writable-root policy does not apply to Claude. The Claude
 configuration rejects nonempty `additionalWritableRoots`; use Claude/T3's own

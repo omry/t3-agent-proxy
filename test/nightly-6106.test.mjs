@@ -7,6 +7,25 @@ import { createAntigravityPolicy } from '../src/antigravity.mjs';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-6106.json', import.meta.url)));
 const version = fixture.sourceVersion.slice(1);
+test('6106 thread variants and send description affect only the review report', () => {
+  function observe(threads, description) {
+    const policy = createPolicy(version);
+    const text = policy.rewriteContext('t3_code_orchestration_02', threads);
+    const tool = { name: 't3_thread_send', description };
+    policy.rewriteToolsList({ result: { tools: [tool] } });
+    return { delivered: { text, tool }, upstream: policy.diagnostics().upstreamGuidance };
+  }
+  const plain = observe(fixture.threads, fixture.t3_thread_send);
+  const themed = observe(fixture.threadsWithTheme, fixture.t3_thread_send);
+  const changed = observe('other thread guidance', 'other send guidance');
+  assert.deepEqual(plain.upstream, { threads: 'unchanged', 'tool.t3_thread_send': 'unchanged' });
+  assert.deepEqual(themed, plain);
+  assert.deepEqual(changed.upstream, { threads: 'changed', 'tool.t3_thread_send': 'changed' });
+  assert.deepEqual(changed.delivered, plain.delivered);
+  assert.match(plain.delivered.tool.description, /readOnly.*message its parent/);
+  assert.equal(plain.delivered.tool.description.includes('any thread'), false);
+});
+
 const source = fixture.pullRequestInstructions;
 const routing = 'When pull_request_* tools are listed, use them, ci_logs and ci_rerun for PRs and checks, not forge CLIs, unless the user asks. pull_request_create links for you.';
 const adapters = {
@@ -25,11 +44,11 @@ for (const [adapter, makePolicy] of Object.entries(adapters)) {
       assert.equal(output.includes('For PR waits, no sleep'), !prWaiting);
       assert.equal(output.includes(PR_TOOL_ROUTING_GUIDANCE), prToolRouting);
       assert.equal(output.includes(routing), !prToolRouting);
-      assert.ok(output.startsWith(source.split(' Call watch_pull_request')[0]));
+      assert.ok(output.includes(source.split(' Call watch_pull_request')[0]));
       assert.ok(output.endsWith(source.slice(source.indexOf('\nIf available, call link_issue'))));
       assert.ok(output.includes('Delegated children never watch'));
       assert.ok(output.includes('Before handback, call unwatch_pull_request'));
-      if (!prWaiting) assert.equal(output, prToolRouting ? source.replace(routing, PR_TOOL_ROUTING_GUIDANCE) : source);
+      if (!prWaiting) assert.equal(output.slice(output.indexOf('<pull_request_linking>')), prToolRouting ? source.replace(routing, PR_TOOL_ROUTING_GUIDANCE) : source);
       assert.equal(policy.rewriteContext('t3_code_runtime', output), output);
       assert.equal(policy.diagnostics().tested, false);
     });

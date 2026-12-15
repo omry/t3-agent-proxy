@@ -46,7 +46,7 @@ test('Antigravity uses standard local wording with overrides disabled and applie
   const disabled=Object.fromEntries(Object.keys(DEFAULT_OVERRIDES).map(k=>[k,false]));
   const standard = rewriteAntigravityPrompt(fixture.instructionDevices,policy(disabled));
   assert.ok(standard.includes(codex.originalReviewText));
-  assert.ok(standard.includes('interaction mode: Plan'));
+  assert.match(standard, /Limit work to read-only investigation/);
   assert.ok(standard.includes('## T3 Code devices'));
   for (const p of [createAntigravityPolicy('0.2.0'),createAntigravityPolicy(null)]) {
     assert.equal(rewriteAntigravityPrompt(fixture.instructionDevices,p),rewriteAntigravityPrompt(fixture.instructionDevices,policy()));
@@ -58,24 +58,47 @@ test('Antigravity uses standard local wording with overrides disabled and applie
   assert.equal(r.diagnostics().tested,false);
 });
 
-test('ACP recognizes reviewed Plan and Default blocks with browser access disabled', () => {
-  for (const [key, mode] of [['instructionDefault', 'Default'], ['instructionDevices', 'Plan']]) {
+test('ACP compares browser-free snapshots without inferring capability or mode', () => {
+  for (const key of ['instructionDefault', 'instructionDevices']) {
     const p = policy();
     const request = fixture[key].replace(codex.browserTools + '\n\n', '');
     assert.doesNotMatch(request, /## T3 Code browser/);
     const result = rewriteAntigravityPrompt(request, p);
-    assert.ok(result.includes('interaction mode: ' + mode));
-    assert.equal(result.includes('## T3 Code devices'), key === 'instructionDevices');
-    assert.doesNotMatch(result, /## T3 Code browser/);
+    assert.equal(result, rewriteAntigravityPrompt(fixture.instructionDefault, policy()));
+    assert.match(result, /only if the corresponding T3 tools are available/);
     assert.equal(p.diagnostics().upstreamGuidance.acpEnvelope, 'unchanged');
   }
+});
+
+test('ACP runtime metadata makes an otherwise matching comparison unknown without changing delivery', () => {
+  const outputs = [];
+  for (const value of ['Rule A', 'Rule B']) {
+    const r = ready();
+    const message = prompt();
+    message.params.prompt.at(-1).text = `<runtime_info>${value}</runtime_info>\n\n${fixture.prLinking}`;
+    r.rewriteInput(message);
+    const comparison = proxyCheckResult(r.diagnostics(), { tools: [] }).structuredContent.upstreamComparison;
+    assert.equal(comparison.status, 'unknown');
+    assert.ok(comparison.unassessedMetadata.includes('runtimeInfo'));
+    outputs.push(message.params.prompt.at(-1).text);
+    assert.doesNotMatch(JSON.stringify(r.diagnostics()), /Rule [AB]/);
+  }
+  assert.equal(outputs[0], outputs[1]);
 });
 
 test('ACP keeps ordinary text and never forwards a malformed T3 instruction envelope', () => {
   for (const value of [null, 'User text\n' + fixture.instructionDefault]) {
     assert.equal(rewriteAntigravityPrompt(value, policy()), value);
   }
+  const plain = '<t3_code_instructions>\nwhat does this tag do?';
   const reports = [];
+  let lookups = 0;
+  assert.equal(rewriteAntigravityPrompt(plain, policy(), code => reports.push(code), () => {
+    lookups++;
+    return 'default';
+  }), plain);
+  assert.equal(lookups, 0);
+  assert.deepEqual(reports, []);
   const malformed = fixture.instructionDefault.replace('<user_request>', '<changed>');
   assert.throws(() => rewriteAntigravityPrompt(malformed, policy(), code => reports.push(code)), /unrecognized_antigravity_prompt/);
   assert.deepEqual(reports, ['unrecognized_antigravity_prompt']);
@@ -88,6 +111,50 @@ test('ACP compares session append as a complete field even if the PR tags change
   assert.ok(systemPrompt.append.includes(PR_WAITING_GUIDANCE));
   assert.doesNotMatch(systemPrompt.append, /private new rule/);
   assert.equal(r.diagnostics().upstreamGuidance.acpAppend, 'changed');
+});
+
+test('ACP keeps PR guidance in one surface based on successful session append presence', () => {
+  const countPr = value => (value.match(/<pull_request_linking>/g) ?? []).length;
+  const appended = ready();
+  const setup = rpc(30, 'session/new', { mcpServers: [], _meta: { antigravity: { systemPrompt: { append: '' } } } });
+  appended.rewriteInput(setup);
+  appended.rewriteOutput({ jsonrpc: '2.0', id: 30, result: { sessionId: 'append-session' } });
+  const append = setup.params._meta.antigravity.systemPrompt.append;
+  assert.equal(countPr(append), 1);
+  const runtimeInput = '<runtime_info>In case you are asked: Antigravity harness.</runtime_info>\n\n' + fixture.prLinking;
+  const withAppend = rpc(31, 'session/prompt', { sessionId: 'append-session', prompt: [
+    { type: 'text', text: fixture.instructionDefault }, { type: 'text', text: runtimeInput },
+  ] });
+  appended.rewriteInput(withAppend);
+  const runtimeWithAppend = withAppend.params.prompt.at(-1).text;
+  assert.equal(countPr(runtimeWithAppend), 0);
+  assert.match(runtimeWithAppend, /<runtime_info>[\s\S]*<\/runtime_info>/);
+  assert.ok(runtimeWithAppend.includes('Follow each repository\'s version-control instructions.'));
+  assert.equal(countPr(append) + countPr(runtimeWithAppend), 1);
+  assert.equal(appended.diagnostics().upstreamGuidance.pr, 'unchanged');
+  assert.equal(appended.diagnostics().upstreamGuidance.acpAppend, 'changed');
+
+  const fallback = ready();
+  const withoutAppend = rpc(32, 'session/prompt', { sessionId: 's', prompt: [
+    { type: 'text', text: fixture.instructionDefault }, { type: 'text', text: runtimeInput },
+  ] });
+  fallback.rewriteInput(withoutAppend);
+  const runtimeWithoutAppend = withoutAppend.params.prompt.at(-1).text;
+  assert.equal(countPr(runtimeWithoutAppend), 1);
+  assert.equal(fallback.diagnostics().upstreamGuidance.pr, 'unchanged');
+});
+
+test('ACP does not use a failed session append to suppress runtime fallback', () => {
+  const r = ready();
+  const setup = rpc(33, 'session/new', { mcpServers: [], _meta: { antigravity: { systemPrompt: { append: '' } } } });
+  r.rewriteInput(setup);
+  r.rewriteOutput({ jsonrpc: '2.0', id: 33, error: { code: -1 } });
+  const message = rpc(34, 'session/prompt', { sessionId: 'failed-session', prompt: [
+    { type: 'text', text: fixture.instructionDefault },
+    { type: 'text', text: '<runtime_info>runtime</runtime_info>\n\n' + fixture.prLinking },
+  ] });
+  const original = structuredClone(message);
+  assert.deepEqual(r.rewriteInput(message), original);
 });
 
 test('ACP rewrites only successful T3 sessions, preserves attachments, mode and replies', () => {
@@ -139,7 +206,7 @@ test('ACP accepts complete mode-only snapshots when T3 sends no tool instruction
     const input = captured.slice(0, captured.indexOf('\n\n## T3 Code browser')) +
       captured.slice(captured.indexOf('\n</t3_code_instructions>'));
     const p = policy();
-    assert.equal(rewriteAntigravityPrompt(input, p), input);
+    assert.equal(rewriteAntigravityPrompt(input, p), rewriteAntigravityPrompt(fixture.instructionDefault, policy()));
     assert.equal(p.diagnostics().upstreamGuidance.acpEnvelope, 'unchanged');
   }
 });
@@ -244,13 +311,13 @@ test('ACP uses fresh thread-scoped mode metadata and keeps lookups separate from
   answer = 'plan';
   assert.match(await send(fixture.instructionDefault), /interaction mode: Plan/);
   answer = 'default';
-  assert.match(await send(fixture.instructionDevices), /interaction mode: Plan/);
-  assert.equal(reports.filter(code => code === 'acp_mode_conflict').length, 2);
+  assert.match(await send(fixture.instructionDevices), /interaction mode: Default/);
+  assert.equal(await send(fixture.instructionDevices), await send(changed));
   for (answer of ['wrong-id', 'wrong-thread', 'invalid', 'error']) {
     assert.doesNotMatch(await send(changed), /interaction mode:|private/);
   }
   answer = 'timeout';
-  assert.match(await send(fixture.instructionDevices), /interaction mode: Plan/);
+  assert.match(await send(fixture.instructionDevices), /Limit work to read-only investigation/);
   assert.equal(reports.filter(code => code === 'acp_mode_lookup_failed').length, 5);
   assert.ok(reports.includes('acp_mode_unavailable'));
   assert.doesNotMatch(JSON.stringify([reports, r.diagnostics()]), /test-thread|private|test-only/);
@@ -284,8 +351,13 @@ test('Antigravity executable forwards ACP and authenticated deferred MCP traffic
     const message=JSON.parse(raw);requests.push({message,exposure:req.headers['t3-tool-exposure']});
     const tools=[{name:'t3_thread_wait',description:THREAD_WAIT_END_TURN,inputSchema:{type:'object'},
       outputSchema:{type:'object',properties:{next:{const:'Completion wakes this thread, so end your turn. Do not wait on it or poll it.'}}}},
-      {name:'create_issue',description:'private new rule',inputSchema:{type:'object'}},
-      {name:'future_tool',description:'private new rule',inputSchema:{type:'object'},outputSchema:{type:'string'}}];
+      {name:'create_issue',title:'private tool title',description:'private new rule',
+        annotations:{title:'private annotation title',readOnlyHint:true},_meta:{preserve:true},
+        inputSchema:{title:'private schema title',description:'private schema prose',type:'object',
+        properties:{query:{type:'string',description:'private argument prose'}}}},
+      {name:'future_tool',title:'private future title',description:'private new rule',
+        annotations:{title:'private future annotation',readOnlyHint:true},_meta:{preserve:true},
+        inputSchema:{type:'object'},outputSchema:{type:'string'}}];
     let result;
     if (message.params.name==='orchestrator_capabilities') result={structuredContent:{parentThreadId:'fake-thread',interactionMode:'plan'}};
     else if (message.method==='tools/list') result={tools};
@@ -330,12 +402,22 @@ test('Antigravity executable forwards ACP and authenticated deferred MCP traffic
   assert.doesNotMatch(result.received.prompt[0].text,/private changed guidance/);
   assert.ok(result.check.result.structuredContent.upstreamComparison.changed.includes('acpEnvelope'));
   assert.ok(result.tools.result.tools.some(tool=>tool.name==='proxy-check'),JSON.stringify(result.tools));
+  assert.ok(result.check.result.structuredContent.upstreamComparison.unknown.includes('toolTitle'));
   assert.ok(result.search.result.structuredContent.tools[0].description.includes('preserve task identity'));
   assert.ok(JSON.parse(result.search.result.content[0].text).tools[0].description.includes('preserve task identity'));
   assert.equal(result.search.result.structuredContent.tools[0].outputSchema.properties.next.const,WORKFLOW_WAITING_NEXT);
   for (const {tools} of [result.tools.result, result.search.result.structuredContent, JSON.parse(result.search.result.content[0].text)]) {
     assert.equal(tools[1].description, "Create an issue in a project's configured tracker.");
-    assert.deepEqual(tools[2], {name:'future_tool',inputSchema:{type:'object'},outputSchema:{type:'string'}});
+    assert.equal(Object.hasOwn(tools[1],'title'),false);
+    assert.equal(Object.hasOwn(tools[1].annotations,'title'),false);
+    assert.equal(tools[1].annotations.readOnlyHint,true);
+    assert.deepEqual(tools[1]._meta,{preserve:true});
+    assert.equal(Object.hasOwn(tools[1].inputSchema,'title'),false);
+    assert.equal(Object.hasOwn(tools[1].inputSchema,'description'),false);
+    assert.equal(Object.hasOwn(tools[1].inputSchema.properties.query,'description'),false);
+    assert.deepEqual(tools[1].inputSchema.properties.query,{type:'string'});
+    assert.deepEqual(tools[2], {name:'future_tool',
+      annotations:{readOnlyHint:true},_meta:{preserve:true},inputSchema:{type:'object'},outputSchema:{type:'string'}});
   }
   assert.equal(result.waiting.result.structuredContent.next,WORKFLOW_WAITING_NEXT);
   assert.equal(result.waiting.result.structuredContent.timedOut,true);

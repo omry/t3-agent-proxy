@@ -55,13 +55,11 @@ for (const [provider, makePolicy] of Object.entries(adapters)) {
         const policy = makePolicy(overrides, { requireIssueLinking: false });
         const original = makePolicy(overrides).rewriteContext('t3_code_runtime', source);
         const result = policy.rewriteContext('t3_code_runtime', source);
+        assert.equal(policy.diagnostics().upstreamGuidance.pr, 'unchanged');
         assert.ok(original.includes(line));
         assert.equal(result, original.replace(line, ''));
         assert.equal(policy.rewriteContext('t3_code_runtime', previouslyFiltered), result);
         assert.equal(policy.rewriteContext('t3_code_runtime', result), result);
-        const { observations } = policy.diagnostics();
-        assert.equal(observations.prWaiting.unrecognized, 0);
-        assert.equal(observations.prToolRouting.unrecognized, 0);
         for (const phrase of ['link_issue', 'Link each PR']) {
           const changed = source.replace(phrase, 'unknown');
           assert.doesNotMatch(policy.rewriteContext('t3_code_runtime', changed), /unknown|link_issue/);

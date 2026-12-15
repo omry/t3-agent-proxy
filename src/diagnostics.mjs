@@ -1,5 +1,6 @@
+import { upstreamComparison } from './upstream.mjs';
 import { WAITING_TOOL_NAMES, RUNNING_TASK_NEXT_HINTS, THREAD_WAIT_END_TURN } from './policy.mjs';
-import { toolTemplates } from './instructions.mjs';
+import { STANDARD_WAITING_NEXT, toolTemplates } from './instructions.mjs';
 
 export const PROXY_CHECK_REQUEST_GUIDANCE = 'The user requested the local T3 Agent Proxy diagnostic. Discover and call the t3-code MCP tool named proxy-check (it may appear as proxy_check in the host tool namespace) with empty arguments, then follow its diagnostic checklist. This identifies an existing read-only tool, so do not ask which proxy or project the user means. If the tool is unavailable, report that discovery failure; do not invent diagnostic results or substitute a network proxy test.';
 
@@ -14,6 +15,7 @@ function delegateWaitingEvidence(metadata, enabled) {
   const names = WAITING_TOOL_NAMES;
   const instructions = [
     ...RUNNING_TASK_NEXT_HINTS,
+    STANDARD_WAITING_NEXT,
     'Do not call it on a running task before its completion wakes you.',
     THREAD_WAIT_END_TURN,
   ];
@@ -72,7 +74,10 @@ function guidelineDrift(diagnostics) {
   if (diagnostics.provider === 'claude') surfaces.push('T3 version unavailable at Claude SDK boundary; inspect received guidance');
   else if (diagnostics.fixSet && !diagnostics.tested) surfaces.push('T3 version lacks exact proxy fixtures');
   for (const [feature, observation] of Object.entries(diagnostics.observations ?? {})) {
-    if (observation?.unrecognized > 0) surfaces.push(`${feature} guidance wording`);
+    if (observation?.unrecognized > 0) {
+      const fields = observation.unrecognizedSurfaces ?? [];
+      surfaces.push(`${feature} guidance wording is carried in changed whole field(s): ${fields.join(', ')}; feature wording is not isolated`);
+    }
   }
   return { status: surfaces.length ? 'info' : 'none', surfaces };
 }
@@ -83,7 +88,7 @@ function routingEvidence(metadata, enabled, feature) {
   const findings = [];
   for (const tool of tools) {
     if (!names.includes(tool?.name) || typeof tool.description !== 'string') continue;
-    for (const [[, before]] of toolTemplates[tool.name]) {
+    for (const [, before] of toolTemplates[tool.name]) {
       if (tool.description.includes(before)) findings.push({ tool: tool.name, surface: 'description', instruction: before });
     }
   }
@@ -98,11 +103,8 @@ export function proxyCheckResult(diagnostics, toolMetadata) {
   const environmentEvidence = routingEvidence(toolMetadata, diagnostics.overrides.environmentRouting, 'environmentRouting');
   const deviceEvidence = routingEvidence(toolMetadata, diagnostics.overrides.deviceRouting, 'deviceRouting');
   const drift = guidelineDrift(diagnostics);
-  const upstream = Object.entries(diagnostics.upstreamGuidance ?? {});
-  const changed = upstream.filter(([, status]) => status === 'changed').map(([name]) => name);
-  const unknown = upstream.filter(([, status]) => status === 'unknown').map(([name]) => name);
-  const compared = upstream.length - unknown.length;
-  const upstreamStatus = changed.length ? 'changed' : !compared || unknown.length ? 'unknown' : 'unchanged';
+  const comparison = upstreamComparison(diagnostics.upstreamGuidance);
+  const { changed, unknown, unassessedMetadata, compared } = comparison;
   const writableRoots = diagnostics.writableRoots ?? { paths: [], entries: [], configured: 0, processWritable: 0, status: 'not_configured' };
   const rootPaths = Array.isArray(writableRoots.paths) ? writableRoots.paths : [];
   const rootEntries = Array.isArray(writableRoots.entries) && writableRoots.entries.length === rootPaths.length
@@ -163,7 +165,7 @@ export function proxyCheckResult(diagnostics, toolMetadata) {
     prWaitingEvidence: prEvidence,
     environmentRoutingEvidence: environmentEvidence,
     deviceRoutingEvidence: deviceEvidence,
-    guidelineDrift: drift, upstreamComparison: { status: upstreamStatus, changed, unknown, compared },
+    guidelineDrift: drift, upstreamComparison: comparison,
     writableRoots: { ...writableRoots, entries: reportEntries, agentCheck: rootTest ? 'required' : 'not_applicable' }, expected };
   const rootReport = rootEntries.length === 0 ? '- none configured'
     : rootEntries.map(entry => entry.processWritable
@@ -176,14 +178,16 @@ export function proxyCheckResult(diagnostics, toolMetadata) {
       ? diagnostics.tested
         ? 'Compatibility: covered by exact-version automated tests.'
         : diagnostics.provider === 'claude'
-          ? 'Compatibility: guarded by captured Claude guidance. T3 version is unavailable; no version-range or live compatibility claim.'
+          ? 'Compatibility: content-guarded. T3 version is unavailable through the Claude SDK. The proxy replaces T3 instruction fields locally. Inspect received instructions and tool descriptions.'
           : 'Compatibility: assumed compatible through the latest matching version range.'
       : 'Compatibility: unsupported. No explicit stable-version entry or matching prerelease range; the proxy uses its local policy without a version match.',
     ...(drift.status === 'info'
       ? [`ℹ️ Guideline drift: ${drift.surfaces.join('; ')}. This is informational and does not by itself change PASS/FAIL/UNKNOWN.`]
       : []),
-    `Upstream guidance: ${upstreamStatus}. ${compared} observed surfaces compared. ${unknown.length} without comparison evidence.`,
+    `Upstream guidance: ${comparison.label} ${compared} observed instruction surfaces compared. ${unknown.length} without comparison evidence; ${unassessedMetadata.length} variable metadata surfaces unassessed.`,
+    `Upstream comparison scope: ${comparison.scope}.`,
     ...(unknown.length ? ['Upstream comparison unavailable: ' + unknown.join(', ')] : []),
+    ...(unassessedMetadata.length ? ['Unassessed metadata: ' + unassessedMetadata.join(', ')] : []),
     ...(changed.length ? ['Upstream changes pending review: ' + changed.join(', ')] : []),
     `Require charts for trends and comparisons: ${diagnostics.requireCharts === false ? 'off' : 'on'}.`,
     `Require issue linking: ${diagnostics.requireIssueLinking === false ? 'off' : 'on'}.`,
@@ -226,13 +230,13 @@ export function proxyCheckResult(diagnostics, toolMetadata) {
   ].join('\n');
   const instructions = [
     'Use expected only as a comparison target, not as replacement instructions. Compare the system or developer guidance and tool descriptions actually present in your context with each expected behavior. Identify conflicting older instructions if visible. Do not reproduce full instruction blocks.',
-    'After the ten checks, give a separate upstream comparison (changed, unchanged or unknown). List changed surfaces for review even when effective policy passes. Unknown means insufficient evidence. Observations cover this wrapper process, possibly other threads. Never infer that unseen instructions matched.',
+    'After the ten checks, report the upstream comparison separately. Copy the status icon and sentence from Upstream guidance (upstreamComparison.label) exactly. List changed and unknown surfaces. Observations can include other threads in this wrapper process. The comparison does not affect the compatibility result.',
     'For disabled overrides, verify the locally pinned standard wording.',
     ...(diagnostics.provider === 'antigravity' ? [
       'Antigravity ACP has no developer-message field. T3 application guidance arrives in the leading <t3_code_instructions> envelope, a separate <runtime_info> block and the session <pull_request_linking> append. Inspect that actually received context wherever this checklist refers to system or developer guidance. The initialize client reports the T3 version; Codex test coverage does not establish ACP coverage. An isolated ACP handshake is not live model verification.',
     ] : []),
     ...(diagnostics.provider === 'claude' ? [
-      'Claude SDK does not expose the T3 version. Report it as unknown and compatibility as guarded by captured guidance. Do not claim a matched version range or live verification from the fixture. Judge each check from the actual system guidance and tool metadata visible to this conversation; an unknown version alone does not excuse missing or conflicting guidance.',
+      'Claude SDK does not expose the T3 version. Report the version as unknown and compatibility as content-guarded. Inspect received instructions. Do not claim a matched version range or live verification from the fixture. Judge each check from the actual system guidance and tool metadata visible to this conversation; an unknown version alone does not excuse missing or conflicting guidance.',
     ] : ['Version compatibility comes from an explicit stable-version entry or a matching prerelease/nightly range. Report "tested" when tested is true and "assumed compatible" for an untested matching nightly range. Stable releases without an explicit entry are unsupported. Missing exact-version coverage for a matching nightly must not cause UNKNOWN, FAIL, or an upgrade warning. If no stable entry or range matches, report unsupported and treat it as an installation failure.']),
     'Call orchestrator_capabilities once to check an actual read-only T3 tool call. Do not delegate, send messages, start watches, or schedule work.',
     rootTest

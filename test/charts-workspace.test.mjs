@@ -15,8 +15,7 @@ const workspace = [
   '- main (Git repository): /work/main tree', '- shared (folder): /shared/東京',
   '- Not listed: 3 more', '</workspace_folders>',
 ].join('\n');
-const neutral = workspace.replace(workspaceDirective,
-  "This project spans several folders. Follow each repository's version-control instructions. When committing, commit separately in each repository.");
+const neutral = "<workspace_folders>\nThis project spans several folders. Follow each repository's version-control instructions. When committing, commit separately in each repository.\n</workspace_folders>";
 const optional = visuals.replace('Answer data with a trend or comparison with a chart and show', 'Show');
 const orchestration = 't3_code_orchestration_03';
 const policy = (requireCharts, browserRouting = false) => createPolicy(version, undefined, { browserRouting }, { requireCharts });
@@ -49,13 +48,12 @@ test('chart opt-out changes only the requirement and is independent of browser r
   }
 });
 
-test('earlier chart variants retain explicit visual requests and separate flow guidance', () => {
+test('earlier chart wording cannot change the local visual instructions', () => {
   for (const name of ['0.1.3', '3991', '5611']) {
     const section = capture('guidance-' + name).sections[2];
     const result = policy(false).rewriteContext(orchestration, section);
     assert.doesNotMatch(result, /trends, comparisons|trend or comparison/);
-    assert.ok(result.endsWith(section.slice(section.indexOf('any visual the user asks for'))));
-    assert.equal(result.includes('flows as a chart or diagram'), name === '0.1.3');
+    assert.equal(result, optional);
   }
 });
 
@@ -64,7 +62,7 @@ test('Codex rewrites trusted workspace and visual entries and tagged developer r
   for (const ending of ['\n', '\r\n']) {
     for (const [key, input, output] of [['t3_code_workspace', workspace, neutral], [orchestration, visuals, optional]]) {
       const value = input.replaceAll('\n', ending);
-      const expected = output.replaceAll('\n', ending);
+      const expected = output;
       const turn = { method: 'turn/start', params: { additionalContext: {
         [key]: { kind: 'application', value, extra: 1 }, other: { kind: 'application', value },
       }, input: [{ type: 'text', text: value }] } };
@@ -85,11 +83,11 @@ test('Codex rewrites trusted workspace and visual entries and tagged developer r
   }
 });
 
-test('unfamiliar guidance uses local wording and malformed workspace blocks are withheld', () => {
+test('unfamiliar guidance uses local wording and malformed workspace blocks cannot alter delivery', () => {
   const p = policy(false);
   assert.equal(p.rewriteContext('t3_code_workspace', workspace.replace('Each Git', 'Each local Git')), neutral);
   for (const value of [workspace.slice(0, -1), 'notes\n' + workspace]) {
-    assert.equal(p.rewriteContext('t3_code_workspace', value), '');
+    assert.equal(p.rewriteContext('t3_code_workspace', value), neutral);
   }
   const changed = visuals.replace('never `html_render`.', 'never `html_render`. New rule.');
   assert.equal(p.rewriteContext(orchestration, changed), optional);
@@ -126,6 +124,7 @@ test('Antigravity changes the leading instructions and final runtime, preserving
   assert.ok(prompt[0].text.endsWith(user + '\n</user_request>'));
   assert.equal(prompt[1].text, user);
   assert.ok(prompt[2].text.startsWith(runtime.split('</runtime_info>')[0]));
-  assert.ok(prompt[2].text.endsWith('</runtime_info>\n\n' + neutral));
-  assert.equal(r.diagnostics().upstreamGuidance.runtimeInfo, 'changed');
+  assert.equal(prompt[2].text, createPolicy(version).rewriteContext('t3_code_runtime', '').replace('Codex harness', 'Antigravity harness'));
+  assert.equal(r.diagnostics().upstreamGuidance.runtimeInfo, 'unassessed');
+  assert.equal(r.diagnostics().upstreamGuidance.workspace, 'unassessed');
 });
