@@ -62,7 +62,7 @@
   "t3_thread_organize": "Pin, snooze, settle, archive or mark a thread unread. Settling the current thread takes effect at turn end. A failed turn or a queued message keeps it active.",
   "t3_thread_read": "Read messages or activity by thread ID. Reading a child's final result marks it delivered.",
   "t3_thread_search": "Search active threads by title, project, branch, PR or message.",
-  "t3_thread_send_attachments": "Send uploaded attachments in a new thread message. The operation has no retry key.",
+  "t3_thread_send_attachments": "Send attachments to a thread. If the tool accepts `clientRequestId`, use a new ID for each send and reuse it for retries of that send.",
   "t3_thread_transfer": "Copy or move conversation context between threads.",
   "t3_thread_update": "Rename a thread or regenerate its title.",
   "t3_workflow_stop": "Stop a running Claude workflow in a thread.",

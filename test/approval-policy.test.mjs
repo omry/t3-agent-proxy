@@ -57,6 +57,22 @@ test('local tool descriptions explain scheduling, settling and T3 sidebar layout
   assert.match(descriptions.t3_theme_set, /T3 Code's theme.*sidebar.*`sidebarRowLayout` when the user asks/);
 });
 
+test('attachment sends distinguish new request IDs from retries without changing the schema', () => {
+  const version = '0.1.17-nightly.20261217.6373';
+  const expected = 'Send attachments to a thread. If the tool accepts `clientRequestId`, use a new ID for each send and reuse it for retries of that send.';
+  for (const policy of [createPolicy(version), createClaudePolicy(), createAntigravityPolicy(version)]) {
+    for (const properties of [{}, { clientRequestId: { type: 'string' } }]) {
+      const inputSchema = { type: 'object', properties };
+      for (const description of ['The operation has no retry key.', 'Retry with the same `clientRequestId`.', '', 'Other guidance']) {
+        const entry = { name: 't3_thread_send_attachments', description, inputSchema: structuredClone(inputSchema) };
+        policy.rewriteToolsList({ result: { tools: [entry] } });
+        assert.equal(entry.description, expected);
+        assert.deepEqual(entry.inputSchema, inputSchema);
+      }
+    }
+  }
+});
+
 test('Antigravity receives neutral background wait guidance even if upstream suggests needsUserAction', () => {
   const policy = createAntigravityPolicy(acp.sourceVersion);
   const wait = { name: 't3_background_wait', description: 'Set needsUserAction: true when waiting for sign-in.' };
