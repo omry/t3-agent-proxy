@@ -4,6 +4,8 @@ import { createPolicy } from './policy.mjs';
 import { startMcpProxy } from './mcp-proxy.mjs';
 import { PROXY_CHECK_REQUEST_GUIDANCE } from './diagnostics.mjs';
 import { runProcess } from './process.mjs';
+import { createCodexProviderGuard } from './codex-provider.mjs';
+import { LocalReply } from './framing.mjs';
 export { usesWindowsCommandShell, windowsShellInputIsSafe } from './process.mjs';
 
 const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(name =>
@@ -26,16 +28,17 @@ function rewriteSandboxPolicy(message, additionalWritableRoots = []) {
 }
 
 export function rewriteClientMessage(message, proxy, report, policy, additionalWritableRoots) {
-  policy?.rewriteDeveloperContext(message);
   rewriteSandboxPolicy(message, additionalWritableRoots);
   const params = message?.params;
   const input = params?.input;
-  if (message?.method === 'turn/start' && Array.isArray(input) && input.length === 1 &&
+  if (message?.method === 'turn/start' && (params?.turnTrigger === undefined || params.turnTrigger === 'user') &&
+      Array.isArray(input) && input.length === 1 &&
       input[0]?.type === 'text' && typeof input[0].text === 'string' &&
       ['proxy-check', 'proxy_check'].includes(input[0].text.trim()) &&
       params.additionalContext?.t3_code_runtime?.kind === 'application') {
     params.additionalContext.t3_codex_proxy_check = { kind: 'application', value: PROXY_CHECK_REQUEST_GUIDANCE };
   }
+  policy?.rewriteDeveloperContext(message);
   if (!['thread/start', 'thread/resume', 'thread/fork'].includes(message?.method)) return message;
   const config = message.params?.config;
   if (!config || typeof config !== 'object') return message;
@@ -65,6 +68,7 @@ export async function runWrapper({ realCodex, args, input, output, stderr,
   return runProcess({ executable: realCodex, args, input, output, stderr, report, wrapperPaths: WRAPPER_PATHS,
     prepare: passThrough ? undefined : async () => {
       let policy, clientVersion, initialized = false, stopConfigWatch;
+      const providerGuard = createCodexProviderGuard(report);
       let liveOverrides = overrides, liveRoots = additionalWritableRoots;
       const currentPolicy = () => policy ??= createPolicy(clientVersion, report, liveOverrides, { requireCharts, requireIssueLinking });
       const proxy = await startMcpProxy({ report,
@@ -82,16 +86,19 @@ export async function runWrapper({ realCodex, args, input, output, stderr,
         if (changed) policy = undefined;
       } });
       return {
-        rewriteInput: message => {
+        rewriteInput: async message => {
           if (message?.method === 'initialize' && !initialized) {
             initialized = true;
             const client = message.params?.clientInfo;
             clientVersion = client?.name === 'T3 Code' ? client.version : undefined;
             policy = undefined;
           }
-          return rewriteClientMessage(message, proxy, report, currentPolicy(), liveRoots);
+          const checked = await providerGuard.input(message);
+          if (checked instanceof LocalReply) return checked;
+          return rewriteClientMessage(checked, proxy, report, currentPolicy(), liveRoots);
         },
-        close: async () => { stopConfigWatch?.(); await proxy.close(); },
+        rewriteOutput: message => providerGuard.output(message),
+        close: async () => { providerGuard.close(); stopConfigWatch?.(); await proxy.close(); },
       };
     } });
 }

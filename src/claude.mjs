@@ -81,6 +81,12 @@ export function createClaudeRewriter(policy, proxy) {
           // The IDs correlate callbacks, they do not identify capabilities.
           request.appendSystemPrompt = rewriteClaudeAppend(request.appendSystemPrompt, policy);
         } else if (initialized && request?.subtype === 'mcp_set_servers') routeServers(request.servers, proxy);
+      } else if (message?.type === 'user' && message.message?.role === 'user') {
+        const content = message.message.content;
+        if (typeof content === 'string') policy.observeMessage(content);
+        if (Array.isArray(content)) {
+          for (const part of content) if (part?.type === 'text') policy.observeMessage(part.text);
+        }
       } else if (message?.type === 'control_response' && pendingHooks.delete(message.response?.request_id)) {
         const hook = message.response?.response?.hookSpecificOutput;
         if (message.response.subtype === 'success' && hook?.hookEventName === 'SubagentStart' && typeof hook.additionalContext === 'string') {

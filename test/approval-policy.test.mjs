@@ -73,6 +73,31 @@ test('attachment sends distinguish new request IDs from retries without changing
   }
 });
 
+test('thread launch lookup and worktree continuation guidance preserve old and new tool schemas', () => {
+  const version = '0.1.18-nightly.20261222.6627';
+  const expected = {
+    t3_thread_launch: 'Start a top-level thread. If supported, use a new `clientRequestId` for each launch and reuse it for retries.',
+    t3_thread_list: 'List threads newest first by project or across projects. If supported, pass `clientRequestId` to find your active launch. A missing result can mean the launch is still in progress.',
+    t3_worktree_handoff: 'Move this thread to a new worktree and branch. Call last in the turn. Check the continuation result. Newer builds resume automatically. Older builds may require `continuationPrompt`.',
+  };
+  for (const enabled of [true, false]) {
+    const overrides = Object.fromEntries(Object.keys(DEFAULT_OVERRIDES).map(key => [key, enabled]));
+    for (const policy of [createPolicy(version, undefined, overrides), createClaudePolicy(overrides), createAntigravityPolicy(version, overrides)]) {
+      for (const [name, text] of Object.entries(expected)) {
+        const field = name === 't3_worktree_handoff' ? 'continuationPrompt' : 'clientRequestId';
+        for (const properties of [{}, { [field]: { type: 'string' } }]) {
+          const inputSchema = { type: 'object', properties };
+          for (const description of ['', 'Other upstream guidance', text]) {
+            const entry = { name, description, inputSchema: structuredClone(inputSchema) };
+            policy.rewriteToolsList({ result: { tools: [entry] } });
+            assert.deepEqual(entry, { name, description: text, inputSchema });
+          }
+        }
+      }
+    }
+  }
+});
+
 test('Antigravity receives neutral background wait guidance even if upstream suggests needsUserAction', () => {
   const policy = createAntigravityPolicy(acp.sourceVersion);
   const wait = { name: 't3_background_wait', description: 'Set needsUserAction: true when waiting for sign-in.' };

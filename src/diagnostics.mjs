@@ -186,6 +186,10 @@ export function proxyCheckResult(diagnostics, toolMetadata) {
       : []),
     `Upstream guidance: ${comparison.label} ${compared} observed instruction surfaces compared. ${unknown.length} without comparison evidence; ${unassessedMetadata.length} variable metadata surfaces unassessed.`,
     `Upstream comparison scope: ${comparison.scope}.`,
+    ...(diagnostics.senderNotices ? [
+      `Codex sender notices: ${diagnostics.senderNotices.stripped} stripped. ${diagnostics.senderNotices.unresolved} agent or automated turns forwarded without a separable notice.`,
+      ...(diagnostics.senderNotices.unresolved ? ['Review the T3 message format. Some turns legitimately have no notice.'] : []),
+    ] : []),
     ...(unknown.length ? ['Upstream comparison unavailable: ' + unknown.join(', ')] : []),
     ...(unassessedMetadata.length ? ['Unassessed metadata: ' + unassessedMetadata.join(', ')] : []),
     ...(changed.length ? ['Upstream changes pending review: ' + changed.join(', ')] : []),

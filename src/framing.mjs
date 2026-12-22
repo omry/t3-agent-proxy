@@ -3,12 +3,18 @@ import { Transform } from 'node:stream';
 export const MAX_FRAME_BYTES = 16 * 1024 * 1024;
 const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 
+// A request answered by the wrapper must never reach the child process.
+export class LocalReply {
+  constructor(message) { this.message = message; }
+}
+
 // Preserve the exact bytes for all frames whose parsed contents do not change.
 export function rewriteJsonBytes(bytes, rewrite) {
   let parsed;
   try { parsed = JSON.parse(bytes.toString('utf8')); } catch { return bytes; }
   const before = JSON.stringify(parsed);
   const encode = value => {
+    if (value instanceof LocalReply) return value;
     const after = JSON.stringify(value);
     return before === after ? bytes : Buffer.from(after);
   };
@@ -17,11 +23,20 @@ export function rewriteJsonBytes(bytes, rewrite) {
 }
 
 export class JsonLines extends Transform {
-  constructor(rewrite, maxBytes = MAX_FRAME_BYTES) {
+  constructor(rewrite, maxBytes = MAX_FRAME_BYTES, reply) {
     super();
     this.rewrite = rewrite;
+    this.reply = reply;
     this.maxBytes = maxBytes;
     this.pending = Buffer.alloc(0);
+  }
+  emitFrame(result, newline) {
+    if (result instanceof LocalReply) {
+      if (result.message !== undefined) this.reply(result.message);
+      return;
+    }
+    this.push(result);
+    if (newline) this.push(Buffer.from('\n'));
   }
   async _transform(chunk, _encoding, callback) {
     try {
@@ -33,8 +48,7 @@ export class JsonLines extends Transform {
         // A prompt may require a metadata lookup. Keep later frames behind
         // it, including frames received in the same chunk.
         const result = rewriteJsonBytes(frame, this.rewrite);
-        this.push(result instanceof Promise ? await result : result);
-        this.push(Buffer.from('\n'));
+        this.emitFrame(result instanceof Promise ? await result : result, true);
         this.pending = this.pending.subarray(index + 1);
       }
       if (this.pending.length > this.maxBytes) throw new Error('frame_too_large');
@@ -43,7 +57,7 @@ export class JsonLines extends Transform {
   }
   async _flush(callback) {
     try {
-      if (this.pending.length) this.push(await rewriteJsonBytes(this.pending, this.rewrite));
+      if (this.pending.length) this.emitFrame(await rewriteJsonBytes(this.pending, this.rewrite), false);
       callback();
     } catch (error) { callback(error); }
   }

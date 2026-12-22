@@ -1,6 +1,6 @@
 {
   "name": "t3-agent-proxy",
-  "version": "0.1.15",
+  "version": "0.1.16",
   "description": "Local compatibility wrappers for T3 Codex, Claude and Antigravity agents",
   "keywords": ["t3", "codex", "claude", "antigravity", "agents", "proxy"],
   "license": "MIT",
@@ -31,7 +31,7 @@
   "scripts": {
     "test": "node --test --test-isolation=none test/*.test.mjs",
     "smoke:codex": "node scripts/smoke-codex.mjs",
-    "check": "node --check bin/t3-codex-proxy.mjs && node --check src/config.mjs && node --check src/configure.mjs && node --check src/compatibility.mjs && node --check src/instructions.mjs && node --check src/upstream.mjs && node --check src/policy.mjs && node --check src/diagnostics.mjs && node --check src/framing.mjs && node --check src/mcp-proxy.mjs && node --check src/wrapper.mjs && node --check src/process.mjs && node --check src/claude.mjs && node --check bin/t3-claude-proxy.mjs && node --check src/antigravity.mjs && node --check bin/agy",
+    "check": "node --check scripts/check-message-sources.mjs && node --check bin/t3-codex-proxy.mjs && node --check src/codex-provider.mjs && node --check src/config.mjs && node --check src/configure.mjs && node --check src/compatibility.mjs && node --check src/instructions.mjs && node --check src/message-formats.mjs && node --check src/upstream.mjs && node --check src/policy.mjs && node --check src/diagnostics.mjs && node --check src/framing.mjs && node --check src/mcp-proxy.mjs && node --check src/wrapper.mjs && node --check src/process.mjs && node --check src/claude.mjs && node --check bin/t3-claude-proxy.mjs && node --check src/antigravity.mjs && node --check bin/agy",
     "pack:check": "npm pack --dry-run",
     "smoke:claude": "node scripts/smoke-claude.mjs"
   }

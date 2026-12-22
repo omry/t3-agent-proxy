@@ -1,0 +1,22 @@
+{
+  "sourceVersion": "0.1.18-nightly.20261222.6627",
+  "sourceNote": "Templates from apps/server/dist with synthetic IDs. The Codex adapter sets turnTrigger on fresh turns and clientUserMessageId on turns carrying earlier steers.",
+  "sources": {
+    "CodexAdapter-Bmrb0ESS.mjs": "6f49bc120e1ccfe682787a006c066a755c27a3a81496072b930a026eb5dfb244",
+    "src-CwcA1fne.mjs": "fde1c8a6a8a7bcb5ea57a519db80298147851dffb0d32bfedfa08c223c4932a1",
+    "runtimeLayer-BWMFyoyY.mjs": "7d9dfa03606a1c05b7ed45d31bdc86af4c9e3b1fb29e30a333e2931da4700e88"
+  },
+  "senderNotice": [
+    "[T3 Code: the agent in T3 thread \"thread-1\" sent this message, not the user.]",
+    "[T3 Code: the agent in T3 thread \"thread-1\" on linked environment \"remote-1\" sent this message, not the user.]",
+    "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]",
+    "[T3 Code: scheduled task \"schedule-1\" sent this prompt, not the user typing in this chat.]"
+  ],
+  "messageReference": [
+    "Read the message with t3_thread_read {\"threadId\":\"thread-2\",\"itemId\":\"item-1\",\"maxCharsPerItem\":20000}"
+  ],
+  "taskReference": [
+    "Delegated task finished. Read the result with task_status {\"taskId\":\"task-1\"}",
+    "Delegated tasks finished. Call task_status once per taskId in [\"task-1\",\"task-2\"]"
+  ]
+}

@@ -63,16 +63,19 @@ export async function runProcess({ executable, args, input = process.stdin, outp
       child.once('error', reject);
       child.once('close', (code, signal) => resolve({ code, signal }));
     });
+    const responses = prepared?.rewriteOutput && new JsonLines(prepared.rewriteOutput);
+    // Use the same output queue as child replies, including under backpressure.
+    const reply = message => responses.push(Buffer.from(JSON.stringify(message) + '\n'));
     pump(prepared?.rewriteInput
-      ? pipeline(input, new JsonLines(prepared.rewriteInput), child.stdin)
+      ? pipeline(input, new JsonLines(prepared.rewriteInput, undefined, reply), child.stdin)
       : pipeline(input, child.stdin), true);
     child.stdin.once('finish', () => {
       if (!prepare) return;
       eofTimer ??= setTimeout(() => stop('SIGTERM'), 2000);
       eofTimer.unref();
     });
-    pump(prepared?.rewriteOutput
-      ? pipeline(child.stdout, new JsonLines(prepared.rewriteOutput), output, { end: false })
+    pump(responses
+      ? pipeline(child.stdout, responses, output, { end: false })
       : pipeline(child.stdout, output, { end: false }));
     pump(pipeline(child.stderr, stderr, { end: false }));
     const { code, signal } = await exited;
