@@ -1,4 +1,5 @@
 import { renderInstructions } from './instructions.mjs';
+import { stripCodexSenderNotice } from './message-formats.mjs';
 import { createUpstreamReview } from './upstream.mjs';
 import { selectCompatibility } from './compatibility.mjs';
 import { resolveOverrides } from './config.mjs';
@@ -35,9 +36,12 @@ const warnings = {
   sudoAuthentication: 'unrecognized_sudo_authentication_guidance', waitingResults: 'unrecognized_waiting_hint',
 };
 
-function rewriteDeveloperContext(message, rewriteContext) {
+function rewriteDeveloperContext(message, rewriteContext, observeMessage, handleSender) {
   if (!message || typeof message !== 'object' || !message.params) return message;
   const params = message.params;
+  if ((message.method === 'turn/start' || message.method === 'turn/steer') && Array.isArray(params.input)) {
+    for (const part of params.input) if (part?.type === 'text') observeMessage(part.text);
+  }
   if (message.method === 'turn/start' && params.additionalContext && !Array.isArray(params.additionalContext)) {
     for (const [key, entry] of Object.entries(params.additionalContext)) {
       if (entry?.kind === 'application') {
@@ -45,11 +49,14 @@ function rewriteDeveloperContext(message, rewriteContext) {
       }
     }
   }
+  if (message.method === 'turn/start') handleSender(params);
   if (message.method === 'thread/inject_items' && Array.isArray(params.items)) {
     for (const item of params.items) {
-      if (item?.type !== 'message' || item.role !== 'developer' || !Array.isArray(item.content)) continue;
+      if (item?.type !== 'message' || !Array.isArray(item.content)) continue;
       for (const part of item.content) {
         if (part?.type !== 'input_text' || typeof part.text !== 'string') continue;
+        if (item.role === 'user') observeMessage(part.text);
+        if (item.role !== 'developer') continue;
         part.text = part.text.replace(/(<(t3_code_[a-zA-Z0-9_.-]+)>)([\s\S]*?)(<\/\2>)/g,
           (_whole, open, key, body, close) => open + rewriteContext(key, body) + close);
       }
@@ -116,6 +123,13 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
   const choices = { ...settings, optionalCharts: !requireCharts, optionalIssueLinking: !requireIssueLinking };
 
   const local = renderInstructions(compatibility.provider, choices);
+  const senderNotices = { stripped: 0, unresolved: 0 };
+  function handleSender(params) {
+    const outcome = stripCodexSenderNotice(params);
+    if (!outcome) return;
+    senderNotices[outcome]++;
+    if (outcome === 'unresolved') report('codex_sender_notice_unresolved');
+  }
   const observations = Object.fromEntries([...Object.keys(settings), 'waitingResults']
     .map(key => [key, { rewrites: 0, unrecognized: 0, unrecognizedSurfaces: [] }]));
   const review = createUpstreamReview((event, surface) => {
@@ -201,7 +215,8 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
     claudeAppend: input => replace('claudeAppend', input, local.claudeAppend),
     claudeHook: input => replace('claudeHook', input, local.claudeHook),
     acpAppend: input => replace('acpAppend', input, local.acpAppend),
-    rewriteDeveloperContext: message => rewriteDeveloperContext(message, rewriteContext),
+    observeMessage: review.observeMessage,
+    rewriteDeveloperContext: message => rewriteDeveloperContext(message, rewriteContext, review.observeMessage, handleSender),
     rewriteToolsList: message => {
       for (const tool of Array.isArray(message?.result?.tools) ? message.result.tools : []) {
         if (!tool || typeof tool !== 'object') continue;
@@ -245,6 +260,7 @@ export function createGuidancePolicy({ t3Version: version, requireCharts = true,
       requireIssueLinking,
       overrides: { ...settings },
       upstreamGuidance: review.diagnostics(),
+      ...(senderNotices.stripped || senderNotices.unresolved ? { senderNotices: { ...senderNotices } } : {}),
       observations: structuredClone(observations),
       observationScope: 'wrapper process, possibly including other threads; not proof of the current model context',
     }),

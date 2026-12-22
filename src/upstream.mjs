@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { MESSAGE_LINE_LIMIT, normalizeSenderNotice } from './message-formats.mjs';
 import snapshots from './upstream-snapshots.json' with { type: 'json' };
 
 const labels = {
@@ -6,6 +7,44 @@ const labels = {
   changed: '⚠️ Changed — upstream wording needs review.',
   unknown: '❓ Unknown — insufficient evidence to compare.',
 };
+
+// These are patterns in ordinary message text. Matching one cannot establish
+// its origin. Snapshot comparisons never select a delivery rule.
+const messageSurfaces = ['senderNotice', 'messageReference', 'taskReference'];
+
+function observeMessage(text, compare) {
+  if (typeof text !== 'string') return;
+  // Inspect only the leading notice and/or reference, never search a body
+  // for instructions. Limit work even for very long, unframed input.
+  const limit = MESSAGE_LINE_LIMIT;
+  const firstLine = value => value.slice(0, limit + 2).split(/\r?\n/, 1)[0];
+  let line = firstLine(text);
+  if (line.startsWith('[T3 Code:')) {
+    if (line.length > limit) return compare('senderNotice', undefined);
+    compare('senderNotice', normalizeSenderNotice(line));
+    const body = text.slice(line.length);
+    const separator = /^\r?\n\r?\n/.exec(body);
+    if (!separator) return;
+    line = firstLine(body.slice(separator[0].length));
+  }
+  const task = /^Delegated tasks? finished\./.test(line);
+  if (!task && !line.startsWith('Read the message with t3_')) return;
+  const surface = task ? 'taskReference' : 'messageReference';
+  const start = line.search(/[\[{]/);
+  if (start < 0 || line.length > limit) return compare(surface, undefined);
+  const header = line.slice(0, start);
+  let args;
+  try { args = JSON.parse(line.slice(start)); } catch { return compare(surface, undefined); }
+  const isId = id => typeof id === 'string' && id.length > 0;
+  if (Array.isArray(args)) {
+    if (!task || args.length < 2 || !args.every(isId)) return compare(surface, undefined);
+    return compare(surface, header + '["ID"]');
+  }
+  const keys = task ? ['taskId'] : ['threadId', 'itemId'];
+  if (!keys.every(key => isId(args?.[key]))) return compare(surface, undefined);
+  for (const key of keys) args[key] = 'ID';
+  compare(surface, header + JSON.stringify(args));
+}
 
 const claudeWorkspaceFrame = /(?:^|\n\n)<workspace_folders>(?:(?!<\/?workspace_folders)[\s\S])*<\/workspace_folders>(?=\n\n|$)/g;
 
@@ -38,13 +77,15 @@ function removeClaudeWorkspaceFrames(value) {
 
 export function upstreamComparison(guidance = {}) {
   const upstream = Object.entries(guidance);
+  const formats = messageSurfaces.filter(key => Object.hasOwn(guidance, key));
   const unassessedMetadata = upstream.filter(([, status]) => status === 'unassessed').map(([name]) => name);
   const changed = upstream.filter(([, status]) => status === 'changed').map(([name]) => name);
   const unknown = upstream.filter(([, status]) => status === 'unknown').map(([name]) => name);
   const compared = upstream.filter(([, status]) => status !== 'unknown' && status !== 'unassessed').length;
   const status = changed.length ? 'changed' : !compared || unknown.length || unassessedMetadata.length ? 'unknown' : 'unchanged';
   return { status, label: labels[status], changed, unknown, unassessedMetadata,
-    scope: 'observed instruction text, tool descriptions, tool titles and schema annotations with reviewed snapshots', compared };
+    scope: 'observed instruction text, tool descriptions, tool titles and schema annotations with reviewed snapshots' +
+      (formats.length ? ', plus observed message formats (' + formats.join(', ') + '). Format matches cannot verify authorship' : ''), compared };
 }
 
 // Accept only fixed surface names from the adapters. Never retain input text,
@@ -110,5 +151,6 @@ export function createUpstreamReview(report) {
     }
     if (block || (!identity && !folders)) compare('pr', block);
   }
-  return { compare, compareRuntime, diagnostics: () => Object.fromEntries(observations) };
+  return { compare, compareRuntime, observeMessage: text => observeMessage(text, compare),
+    diagnostics: () => Object.fromEntries(observations) };
 }

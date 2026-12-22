@@ -31,6 +31,7 @@ export function rewriteAntigravityPrompt(value, policy, report = () => {}, looku
   // field is one comparison unit, even when it contains several headings.
   const end = value.indexOf(BOUNDARY, OPEN.length);
   if (value.startsWith(OPEN) && end >= 0 && value.endsWith('\n</user_request>')) {
+    policy.observeMessage(value.slice(end + BOUNDARY.length, -'\n</user_request>'.length));
     const render = mode => OPEN + policy.acpEnvelope(value.slice(OPEN.length, end), mode) + value.slice(end);
     return lookupMode ? lookupMode().then(render) : render();
   }

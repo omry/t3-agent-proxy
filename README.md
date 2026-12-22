@@ -33,9 +33,14 @@ API, CLI, or connector is the better interface.
 ## What it changes
 
 - Supplies proxy-owned instructions. With the same configuration and
-  independent operational metadata, changing upstream prose has no effect
-  on delivery. Only `proxy-check` uses the snapshot comparison. The proxy
+  independent operational metadata, changes to upstream instruction wording
+  do not change the local instructions. Only `proxy-check` uses the snapshot comparison. The proxy
   withholds extra Codex application blocks in the T3 namespace.
+- Strips a leading T3 notice on agent and automated Codex turns when the
+  message has the recognized format, regardless of version. A separate
+  developer label preserves the origin. If the proxy cannot separate the
+  notice, it forwards the request intact. `proxy-check` reports the counts
+  and flags changes to recognized wording.
 - Supplies reviewed top-level descriptions for known tools. New tools keep
   their names and schema structure, but their descriptions are withheld.
   Upstream tool titles and `annotations.title` are withheld for known and new
@@ -70,7 +75,7 @@ API, CLI, or connector is the better interface.
   reports both proxy-process access and the current Codex turn's marker test.
   Claude and Antigravity keep their own permission settings.
 
-The policy also applies to unsupported versions. Claude's SDK combines T3
+Local instruction replacement also applies to unsupported versions. Claude's SDK combines T3
 instructions, workspace details and custom launch text in one append field.
 The proxy replaces the entire field. Custom appends and the embedded folder
 list are lost. The working directory, separate directory arguments and user

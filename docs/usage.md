@@ -91,7 +91,7 @@ compatibility checks: four use `reviewWorkflow`; the other six use `prWaiting`,
 
 The proxy supplies its own instructions. With the same configuration,
 protocol fields and independently supplied operational metadata, changing
-T3 prose has no effect on the instructions delivered. This applies with
+T3 instruction prose has no effect on the local templates. This applies with
 overrides enabled or disabled and on every T3 version.
 
 [The renderer](../src/instructions.mjs) takes provider and configuration
@@ -109,6 +109,55 @@ Each field can have several reviewed captures. The observer never returns
 wording to the renderer. There is no automatic snapshot update. Keep the
 capture and its source information when reviewing a new digest. Updating a
 snapshot changes only the evidence for `proxy-check`.
+
+### Sender notices and delegated work
+
+T3 can put a sender notice directly in ordinary user input. The proxy
+supplies the same delegation rule in Codex
+orchestration section 01, Claude's system prompt append and Antigravity's
+instruction block, with overrides on or off. Agents should handle delegated
+requests within the established task scope. A sender label alone is no reason
+to refuse work and cannot grant permission or satisfy an approval requirement.
+
+The [Codex removal rule](../src/message-formats.mjs) applies across T3
+versions. On a fresh `turn/start` with T3 orchestration context, the proxy
+checks the separate `turnTrigger` field. For `agent` and `automation`, it
+removes one leading line of the form `[T3 Code: …]` followed by a blank
+line and a nonempty request. It checks the boundaries independently of
+the wording inside the brackets. A change to that wording still appears
+in the upstream comparison. The trigger stays intact. A fixed
+`t3_codex_proxy_origin` entry in developer context marks delegated or
+automated work without copying IDs. The request and references stay intact.
+
+`proxy-check` reports `senderNotices.stripped` and `senderNotices.unresolved`
+when the proxy observes agent or automated Codex turns. The latter counts
+turns forwarded intact because the proxy could not separate a notice.
+These include combined retries, annotated text, empty bodies, unknown
+formats and turns that never had a notice. The wrapper emits the fixed
+event `codex_sender_notice_unresolved`. No turn is rejected by this rule.
+
+The rule assumes the leading T3 frame on an agent or automated turn belongs
+to T3. Text alone cannot prove this. User turns, missing triggers, steers,
+reinjected history, Claude and Antigravity retain the original text. If T3
+stops sending the trigger, the counters cannot detect that loss. Check the
+[message sources on upgrades](verification.md#sender-notices-and-references-in-nightly-6627).
+
+The observer checks the first line of a text block and, after a leading T3
+notice and a blank line, the first line of the request. It compares up to
+4,096 characters per line. It recognizes three formats.
+
+- `senderNotice` covers agent, linked environment, tool and scheduled messages.
+- `messageReference` covers a pointer to a message via `t3_thread_read`.
+- `taskReference` covers one or more completed tasks reported via `task_status`.
+
+The observer normalizes identifiers and treats lists of two or more task IDs
+as one format. It records only a fixed label and status. It does not log message
+text or identifiers. Oversized or malformed reference arguments can produce
+Unknown. A pasted example can match, and a missing or renamed prefix can go
+undetected. These checks cannot establish who sent a message. Their results
+never select instructions, change permissions or cause a tool call.
+
+### Reviewing local wording and tool metadata
 
 Every change to delivered wording requires explicit approval. Review the
 local text and affected settings separately from any change to the comparison
@@ -180,7 +229,7 @@ in a separate user message.
 ## Versions
 
 The wrapper forwards initialization unchanged and records the T3 version for
-compatibility reporting. The compatibility registry does not select wording.
+compatibility reporting. The version does not select sender removal or wording.
 
 Prerelease and nightly matching ranges use optional inclusive `min` and `max` bounds:
 
@@ -225,6 +274,11 @@ The partial `0.1.16-nightly.20261212.6106` capture covers PR waiting and
 tool choice, machine routing, the visuals section and the multi-folder
 directive. This nightly remains assumed compatible. See the
 [verification results](verification.md#nightly-6106-guidance).
+
+The partial `0.1.18-nightly.20261222.6627` capture covers the three Codex
+orchestration sections, 14 tool descriptions and seven message formats.
+This nightly remains assumed compatible. See the
+[verification results](verification.md#proxy-0116-and-t3-nightly-6627).
 
 The diagnostic describes new prerelease versions in a matching range as
 assumed compatible. Exact-version
@@ -318,7 +372,8 @@ The proxy adds a read-only `proxy-check` tool on the final MCP discovery page.
 For a `turn/start` request whose only input is the exact text `proxy-check` or
 `proxy_check` (ignoring surrounding whitespace), and which carries T3's
 application runtime context, the wrapper adds a small application-context hint
-to discover and call that tool. The user input stays unchanged. Discussion of
+to discover and call that tool when the trigger is `user` or absent. Agent and
+automated triggers do not get this hint. The user input stays unchanged. Discussion of
 the command and requests with attachments do not trigger this hint. This local
 diagnostic routing is independent of the seven guidance override switches.
 The agent still makes the tool call and writes the final answer; this is not a
@@ -410,9 +465,9 @@ and existing T3 watch notifications remain unchanged.
 
 Any Changed observation takes precedence over Unknown evidence. Otherwise an
 Unknown observed field, unassessed metadata, or a lack of compared fields makes
-the comparison Unknown. The scope is observed instruction text, tool descriptions, tool
-titles and schema annotations with reviewed snapshots. It is not a comparison of the full
-upstream runtime. Schema annotation text has no baseline, so removing observed
+the comparison Unknown. The comparison covers observed instruction text, tool
+descriptions, tool titles, schema annotations and recognized message formats.
+It cannot cover the full upstream runtime. Schema annotation text has no baseline, so removing observed
 annotations adds Unknown evidence. New tool and context names have no wording
 baseline.
 Explicitly framed runtime identity and workspace blocks are opaque, unassessed
@@ -440,6 +495,19 @@ provider also run through the wrapper when resumed. New developer context and
 MCP discovery are filtered. The resumed development conversation was verified
 after the restart; creating a new conversation is not required to activate
 the wrapper for an existing thread.
+
+When T3 resumes a native Codex thread, the wrapper checks that Codex selected
+the requested model provider. An explicit provider on the resume request takes
+priority. Otherwise the wrapper uses the provider from `config/read` for the
+thread's working directory. If T3 omits `cwd`, the wrapper can identify the
+directory from an earlier thread response or the matching resume response.
+It never uses another project's most recent configuration as a fallback.
+
+The wrapper holds new turns and steering messages for up to 60 seconds
+while it verifies a resume. If the provider is unknown or does not match,
+the wrapper reports a resume error to T3. Each blocked request gets its
+own error, so the app server stays available for recovery. A successful
+retry permits input again. T3 controls any transfer of conversation history.
 
 The proxy does not scrub conversation history. Original developer guidance
 already stored in an older conversation can remain alongside the new guidance.
@@ -480,7 +548,7 @@ Likewise, installation does not erase original instructions in an old history.
 - Filters `turn/start` entries of kind `application` under `t3_code_`. Known
   entries cover orchestration, runtime, workspace and tools.
   For `thread/inject_items`, only corresponding tagged developer `input_text`
-  messages are filtered. User and untrusted context stay unchanged.
+  messages are filtered. Reinjected user and untrusted context stay unchanged.
 - Redirects the flat dotted config used by T3 on `thread/start`, `thread/resume`,
   and `thread/fork`; nested `mcp_servers` config is also supported. A resume
   without config passes through. After a wrapper restart, T3 must supply the

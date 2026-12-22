@@ -1,5 +1,60 @@
 # Verification
 
+## Proxy 0.1.16 and T3 nightly 6627
+
+Live checks on December 23, 2026 covered six connections across Codex,
+Claude and Antigravity. Each passed the ten instruction and tool metadata
+checks. One Codex session returned an overall Unknown despite passing all
+ten items. Inspection confirmed the required evidence, including connectivity
+and writable-root checks. The preliminary automated results and the separate
+upstream comparison do not decide the compatibility verdict.
+
+Both Codex sessions received the exact delegated request with the leading
+notice removed and a separate developer label. In an earlier live round trip,
+one T3 conversation retained both test phrases across two Codex provider
+switches. Each switch started a different native session. This exercise
+does not cover every recovery path or guarantee how a model will respond.
+
+`test/fixtures/t3-guidance-6627.json` records two review variants, four
+thread variants, the visual section and 14 tool descriptions. These
+comparison snapshots were added after the live check. They leave the
+local instructions unchanged. A changed PR field, Claude system append
+or Antigravity prompt still needs its own complete capture. Codex and
+Antigravity use assumed compatibility for this nightly. Claude uses content
+checks because its SDK does not expose the T3 version.
+
+## Sender notices and references in nightly 6627
+
+`test/fixtures/t3-message-formats-6627.json` records four sender notices,
+one message reference and two task completion formats from T3 Code
+`0.1.18-nightly.20261222.6627`. It includes source file hashes and synthetic
+identifiers. On each upgrade, run the following offline check from the proxy
+checkout against the extracted T3 app directory.
+
+```sh
+node scripts/check-message-sources.mjs /path/to/extracted/app
+```
+
+The check compares the version and hashes of the sender, runtime and Codex
+adapter bundles. A new version or a missing, renamed or changed file prompts
+review and returns a nonzero status. This has no effect on running chats.
+Inspect sender formatting, trigger selection, combined retries, references
+and new delivery paths before updating the fixture. A hash change alone
+does not identify a behavior change. Recheck the wire format even if the
+runtime diagnostic reports no changes.
+
+Run `node --test test/message-formats.test.mjs` to check preservation, drift
+reporting, and delegation limits across all three adapters. The Codex smoke
+test sends the same notice and reference first with the agent trigger and
+then with the user trigger. Across versions the local model stub must receive only
+the reference on the first turn, with a separate developer origin label.
+On the second turn it must receive the complete pasted text.
+The Claude SDK smoke test checks the messages received by a fake CLI. For
+live verification, inspect the receiving agent's instructions and repeat the
+authorized read-only request from another thread. Inspect the trigger and
+resulting user text as well as the developer origin label. Check the actual response
+separately from the ten compatibility checks.
+
 ## Proxy-owned instructions
 
 The local regression suite checks that changes to upstream prose do not

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { readFileSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, symlink, writeFile, readFile, rm } from 'node:fs/promises';
+import { chmod, copyFile, cp, mkdir, mkdtemp, symlink, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
@@ -151,11 +151,9 @@ function launch(t, args = ['app-server'], realCodex = fake, t3Version = fixture.
 async function launchIsolatedPublic(t, realCodex, args = ['app-server'], config = { realCodex, autoUpdate: true }) {
   const root = await mkdtemp(path.join(tmpdir(), 't3-proxy-legacy-public-'));
   await mkdir(path.join(root, 'bin'), { recursive: true });
-  await mkdir(path.join(root, 'src'), { recursive: true });
-  for (const file of ['bin/t3-codex-proxy.mjs', 'src/config.mjs', 'src/configure.mjs', 'src/framing.mjs',
-    'src/process.mjs', 'src/mcp-proxy.mjs', 'src/policy.mjs', 'src/instructions.mjs', 'src/tool-descriptions.json', 'src/upstream.mjs', 'src/upstream-snapshots.json', 'src/compatibility.mjs', 'src/diagnostics.mjs', 'src/wrapper.mjs']) {
-    await copyFile(file, path.join(root, file));
-  }
+  await copyFile(binary, path.join(root, 'bin/t3-codex-proxy.mjs'));
+  // Match the package's src/ inclusion without a second module inventory.
+  await cp(new URL('../src/', import.meta.url), path.join(root, 'src'), { recursive: true });
   await chmod(path.join(root, 'bin/t3-codex-proxy.mjs'), 0o755);
   await writeFile(path.join(root, 'config.local.json'), JSON.stringify(config));
   const child = spawn(process.execPath, [path.join(root, 'bin/t3-codex-proxy.mjs'), ...args], {
@@ -478,4 +476,26 @@ child.on('exit', () => process.exit());
       assert.equal(stat.slice(stat.lastIndexOf(')') + 2).split(' ')[0], 'Z');
     } catch (error) { if (!['ENOENT', 'ESRCH'].includes(error.code)) throw error; }
   }
+});
+
+test('a rejected resume returns individual turn errors and keeps the app-server usable', { timeout: 10000 }, async t => {
+  const peer = launch(t);
+  const params = { threadId: 'native' };
+  // Fake Codex returns no provider evidence. Send all four requests together.
+  const batch = [
+    { id: 1, method: 'thread/resume', params: { ...params, modelProvider: 'selected' } },
+    { jsonrpc: '2.0', id: 2, method: 'turn/start', params: { ...params, turnTrigger: 'agent' } },
+    { id: 'steer', method: 'turn/steer', params },
+    { id: 4, method: 'turn/start', params: { threadId: 'replacement' } },
+  ];
+  peer.child.stdin.write(batch.map(value => JSON.stringify(value) + '\n').join(''));
+  for (const id of [1, 2, 'steer']) {
+    const reply = await peer.waitFor(x => x.id === id);
+    assert.equal(reply.error.code, -32600);
+    if (id === 2) assert.equal(reply.jsonrpc, '2.0');
+  }
+  assert.deepEqual((await peer.waitFor(x => x.id === 4)).result.received, batch[3]);
+  peer.child.stdin.end();
+  assert.equal((await peer.exit).code, 0);
+  assert.doesNotMatch(peer.stderr(), /stdio_forward_failed|codex_sender_notice_unresolved/);
 });
