@@ -1,5 +1,34 @@
 # Verification
 
+## Nightly 6978
+
+The installed T3 build is `0.1.19-nightly.20261229.6978`. The offline upgrade
+check found the sender, reference and completion helpers under renamed bundles.
+The helper behavior was reviewed and recorded in
+`test/fixtures/t3-message-formats-6978.json`. The orchestration capture in
+`test/fixtures/t3-guidance-6978.json` covers the three Codex sections only.
+Tool descriptions, combined runtime prompts and complete Codex and Claude
+captures were not recorded, so this nightly remains assumed compatible.
+
+This nightly reversed the ACP envelope and added a signature. Proxy 0.1.16 does
+not recognize that layout. It forwards T3's original Antigravity instructions
+unchanged, and live `proxy-check` failed on both Antigravity connections. The
+wrapper now accepts and signs the new layout. The capture in
+`test/fixtures/t3-antigravity-guidance-6978.json` comes from T3's own builder.
+The tests in `test/nightly-6978.test.mjs` rewrite two captured envelopes:
+Default mode without device tools, and Plan mode with device tools. Each
+envelope gets four request shapes. Every result is checked against T3's
+digest rule and returns the exact user message.
+
+Live checks on December 30, 2026 covered six connections across Codex, Claude
+and Antigravity. All ten instruction checks passed on every connection,
+including both Antigravity connections that failed before this change. New
+Antigravity sessions loaded the change without a T3 restart. Codex and
+Antigravity use assumed compatibility for this nightly. Claude uses content
+checks because its SDK does not expose the T3 version. These checks cover
+received instructions and tool metadata, not waits, devices or environments.
+The evidence for these live checks is kept outside this repository.
+
 ## Proxy 0.1.16 and T3 nightly 6627
 
 Live checks on December 23, 2026 covered six connections across Codex,
@@ -23,17 +52,21 @@ or Antigravity prompt still needs its own complete capture. Codex and
 Antigravity use assumed compatibility for this nightly. Claude uses content
 checks because its SDK does not expose the T3 version.
 
-## Sender notices and references in nightly 6627
+## Sender notices and references in nightly 6978
 
-`test/fixtures/t3-message-formats-6627.json` records four sender notices,
+`test/fixtures/t3-message-formats-6978.json` records four sender notices,
 one message reference and two task completion formats from T3 Code
-`0.1.18-nightly.20261222.6627`. It includes source file hashes and synthetic
+`0.1.19-nightly.20261229.6978`. It includes source file hashes and synthetic
 identifiers. On each upgrade, run the following offline check from the proxy
 checkout against the extracted T3 app directory.
 
 ```sh
 node scripts/check-message-sources.mjs /path/to/extracted/app
 ```
+
+The command checks nightly 6978 only.
+`test/fixtures/t3-message-formats-6627.json` remains because the smoke tests
+use it.
 
 The check compares the version and hashes of the sender, runtime and Codex
 adapter bundles. A new version or a missing, renamed or changed file prompts

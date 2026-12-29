@@ -74,6 +74,16 @@ still use the local policy.
 
 ACP does not provide a developer-message field. T3 tags the instruction
 block with `<t3_code_instructions>` and the user message with `<user_request>`.
+In nightly 6627 the instruction block comes first. In nightly 6978 the
+user message comes first, and the instruction block ends with a
+`[T3 Code <digest>]` line. The digest is the first 16 hexadecimal digits of the
+block's SHA-256 hash. The wrapper accepts both layouts. It checks the digest
+and signs the rewritten block again, because T3 uses the digest to remove its
+instructions from replayed messages. An envelope in the new layout with a
+missing or incorrect digest stops forwarding with an error.
+Only T3's exact framing marks an envelope: `<user_request>` on the first line,
+then `</user_request>`, a blank line and `<t3_code_instructions>` on
+consecutive lines. Other text that quotes the tags is forwarded unchanged.
 The wrapper compares the complete instruction block with reviewed snapshots,
 including mode-only snapshots. It preserves the user request, attachments
 and app context. Ordinary follow-up messages need no tags.
