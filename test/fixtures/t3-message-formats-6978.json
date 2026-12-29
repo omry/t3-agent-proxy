@@ -1,0 +1,22 @@
+{
+  "sourceVersion": "0.1.19-nightly.20261229.6978",
+  "sourceNote": "Templates from apps/server/dist with synthetic IDs. Current T3 6978 moved sender, reference and completion helpers into orchestrationV2 and renamed the runtime bundle.",
+  "sources": {
+    "CodexAdapter-f29a93b5.mjs": "0de1d7baf2fc9593b15820ac090ed34bf131173d048323ad4dea2241fef72502",
+    "orchestrationV2-59e12262.mjs": "42d6ee88c49e711f23a6719247ff0fd243a1e5d6f0b7d0c501e026c54d8b3476",
+    "runtimeLayer-177763aa.mjs": "28bc593fd3148661fafa71fec3dcda067054ed7003a666cd3d4c3725dcf0d009"
+  },
+  "senderNotice": [
+    "[T3 Code: the agent in T3 thread \"thread-1\" sent this message, not the user.]",
+    "[T3 Code: the agent in T3 thread \"thread-1\" on linked environment \"remote-1\" sent this message, not the user.]",
+    "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]",
+    "[T3 Code: scheduled task \"schedule-1\" sent this prompt, not the user typing in this chat.]"
+  ],
+  "messageReference": [
+    "Read the message with t3_thread_read {\"threadId\":\"thread-2\",\"itemId\":\"item-1\",\"maxCharsPerItem\":20000}"
+  ],
+  "taskReference": [
+    "Delegated task finished. Read the result with task_status {\"taskId\":\"task-1\"}",
+    "Delegated tasks finished. Call task_status once per taskId in [\"task-1\",\"task-2\"]"
+  ]
+}

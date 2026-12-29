@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { Duplex } from 'node:stream';
 import { createGuidancePolicy } from './policy.mjs';
 import { selectCompatibility } from './compatibility.mjs';
@@ -12,6 +12,11 @@ const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(n
 const OPEN = '<t3_code_instructions>\n';
 const OPEN_TAG = '<t3_code_instructions>';
 const BOUNDARY = '\n</t3_code_instructions>\n\n<user_request>\n';
+// By nightly 6978 T3 sends the request first and signs the instructions.
+const REQUEST_OPEN = '<user_request>\n';
+const REQUEST_BOUNDARY = '\n</user_request>\n\n<t3_code_instructions>\n';
+const INSTRUCTIONS_CLOSE = '\n</t3_code_instructions>';
+const SIGNATURE = '\n\n[T3 Code ';
 const SETUP = new Set(['session/new', 'session/load', 'session/resume', 'session/fork']);
 
 export function createAntigravityPolicy(version, overrides, report = () => {}, { requireCharts, requireIssueLinking } = {}) {
@@ -25,8 +30,33 @@ export function isAntigravityAcpInvocation(args) {
   return args[0] === 'acp' && !args.some(arg => ['--help', '-h', '--version'].includes(arg));
 }
 
+// T3 recomputes this digest to remove its instructions from replayed messages,
+// so rewritten instructions need a new signature.
+const signInstructions = text =>
+  `${text}${SIGNATURE}${createHash('sha256').update(text).digest('hex').slice(0, 16)}]`;
+
+function parseRequestFirst(value) {
+  if (!value.endsWith(INSTRUCTIONS_CLOSE)) return;
+  // The request can quote a whole envelope. T3's own boundary is the last one.
+  const end = value.lastIndexOf(REQUEST_BOUNDARY);
+  if (end < REQUEST_OPEN.length) return;
+  const start = end + REQUEST_BOUNDARY.length;
+  const signed = value.slice(start, -INSTRUCTIONS_CLOSE.length);
+  const instructions = signed.slice(0, Math.max(0, signed.lastIndexOf(SIGNATURE)));
+  if (signed !== signInstructions(instructions)) return;
+  return { request: value.slice(REQUEST_OPEN.length, end), prefix: value.slice(0, start), instructions };
+}
+
 export function rewriteAntigravityPrompt(value, policy, report = () => {}, lookupMode) {
-  if (typeof value !== 'string' || !value.startsWith(OPEN_TAG)) return value;
+  if (typeof value !== 'string') return value;
+  const requestFirst = value.startsWith(REQUEST_OPEN) && value.includes(REQUEST_BOUNDARY);
+  if (!requestFirst && !value.startsWith(OPEN_TAG)) return value;
+  const parsed = requestFirst && parseRequestFirst(value);
+  if (parsed) {
+    policy.observeMessage(parsed.request);
+    const render = mode => parsed.prefix + signInstructions(policy.acpEnvelope(parsed.instructions, mode)) + INSTRUCTIONS_CLOSE;
+    return lookupMode ? lookupMode().then(render) : render();
+  }
   // Only the T3 wire tags delimit the two fields. The entire instruction
   // field is one comparison unit, even when it contains several headings.
   const end = value.indexOf(BOUNDARY, OPEN.length);
@@ -35,7 +65,7 @@ export function rewriteAntigravityPrompt(value, policy, report = () => {}, looku
     const render = mode => OPEN + policy.acpEnvelope(value.slice(OPEN.length, end), mode) + value.slice(end);
     return lookupMode ? lookupMode().then(render) : render();
   }
-  if (value.includes('</t3_code_instructions>') || value.includes('<user_request>') || value.includes('</user_request>')) {
+  if (requestFirst || value.includes('</t3_code_instructions>') || value.includes('<user_request>') || value.includes('</user_request>')) {
     policy.unknown('acpEnvelope');
     report('unrecognized_antigravity_prompt');
     throw new Error('unrecognized_antigravity_prompt');

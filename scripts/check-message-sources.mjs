@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import fixture from '../test/fixtures/t3-message-formats-6627.json' with { type: 'json' };
+import fixture from '../test/fixtures/t3-message-formats-6978.json' with { type: 'json' };
 
 const root = process.argv[2];
 if (!root) throw new Error('Supply the extracted T3 app directory containing package.json and apps/server/dist.');
