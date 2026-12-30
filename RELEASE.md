@@ -104,7 +104,9 @@ back.
      --cache=/tmp/t3-agent-proxy-release-VERSION/cache
    ```
 
-5. Wait for registry processing, then verify the version, `latest` tag,
+5. Wait for registry processing. Poll the version in the registry metadata, not
+   the tarball URL. A request for the tarball before it is ready can leave a 404
+   in the regional cache for five minutes. Then verify the version, `latest` tag,
    checksum, integrity, and downloaded tarball bytes. Remove the temporary npm
    config after publication.
 
