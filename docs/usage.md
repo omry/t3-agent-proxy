@@ -284,7 +284,7 @@ The partial `0.1.19-nightly.20261229.6978` capture covers the three Codex
 orchestration sections, the request-first Antigravity envelope and the renamed
 message-source bundles. Tool descriptions and complete Codex and Claude
 captures remain unrecorded. This nightly remains assumed compatible.
-See the [verification results](verification.md#nightly-6978).
+See the [verification results](verification.md#proxy-0117-and-t3-nightly-6978).
 
 The diagnostic describes new prerelease versions in a matching range as
 assumed compatible. Exact-version

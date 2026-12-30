@@ -1,6 +1,6 @@
 # Verification
 
-## Nightly 6978
+## Proxy 0.1.17 and T3 nightly 6978
 
 The installed T3 build is `0.1.19-nightly.20261229.6978`. The offline upgrade
 check found the sender, reference and completion helpers under renamed bundles.
@@ -12,8 +12,8 @@ captures were not recorded, so this nightly remains assumed compatible.
 
 This nightly reversed the ACP envelope and added a signature. Proxy 0.1.16 does
 not recognize that layout. It forwards T3's original Antigravity instructions
-unchanged, and live `proxy-check` failed on both Antigravity connections. The
-wrapper now accepts and signs the new layout. The capture in
+unchanged, and live `proxy-check` failed on both Antigravity connections.
+Proxy 0.1.17 accepts and signs the new layout. The capture in
 `test/fixtures/t3-antigravity-guidance-6978.json` comes from T3's own builder.
 The tests in `test/nightly-6978.test.mjs` rewrite two captured envelopes:
 Default mode without device tools, and Plan mode with device tools. Each
