@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createPolicy, ENVIRONMENT_ROUTING_GUIDANCE, PR_WAITING_GUIDANCE, PR_TOOL_ROUTING_GUIDANCE } from '../src/policy.mjs';
+import { PR_LINK_EXCEPTIONS } from '../src/instructions.mjs';
 import { createClaudePolicy } from '../src/claude.mjs';
 import { createAntigravityPolicy } from '../src/antigravity.mjs';
 
@@ -48,7 +49,8 @@ for (const [adapter, makePolicy] of Object.entries(adapters)) {
       assert.ok(output.endsWith(source.slice(source.indexOf('\nIf available, call link_issue'))));
       assert.ok(output.includes('Delegated children never watch'));
       assert.ok(output.includes('Before handback, call unwatch_pull_request'));
-      if (!prWaiting) assert.equal(output.slice(output.indexOf('<pull_request_linking>')), prToolRouting ? source.replace(routing, PR_TOOL_ROUTING_GUIDANCE) : source);
+      assert.ok(output.includes(PR_LINK_EXCEPTIONS));
+      if (!prWaiting) assert.equal(output.slice(output.indexOf('<pull_request_linking>')).replace(PR_LINK_EXCEPTIONS, ''), prToolRouting ? source.replace(routing, PR_TOOL_ROUTING_GUIDANCE) : source);
       assert.equal(policy.rewriteContext('t3_code_runtime', output), output);
       assert.equal(policy.diagnostics().tested, false);
     });

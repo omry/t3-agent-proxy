@@ -1,11 +1,45 @@
 # Verification
 
+## Proxy 0.1.18 and T3 nightly 7032
+
+The installed T3 build is `0.1.19-nightly.20261230.7032`. Proxy 0.1.17 worked
+with it, but `proxy-check` reported 18 changed T3 texts. This release reviews
+them and records the new text in `test/fixtures/t3-guidance-7032.json`. The
+instruction text comes from T3's own prompt builder. Tool schemas, titles and
+waiting results are not recorded, so this nightly remains assumed compatible.
+
+Most changes only shorten T3's wording. The local instructions now add the
+behavior that they did not cover:
+
+- A request to work in a new worktree moves the current thread with
+  `t3_worktree_handoff`. `git worktree add` does not move it.
+- Agents read their own thread with `t3_thread_read` to look back past a
+  compaction, and format bare thread links as Markdown.
+- Agents do not link PRs when the user asks for no links. They can keep a thread
+  open after a merge.
+- `html_preview` rejects viewport-height units and does not load relative paths.
+- Archiving the current thread takes effect at the end of the turn.
+- Agents schedule work only when the user asks.
+
+T3 also tells a delegate from a linked environment which machine it runs on.
+The proxy already removed the complete sender notice for Codex, whatever its
+wording, so only the recorded format changed.
+
+Live checks on December 31, 2026 covered six connections across Codex, Claude
+and Antigravity, after a T3 restart loaded the change for Codex. All ten
+instruction checks passed on every connection. `proxy-check` reported no changed
+T3 texts. Tool titles and schema annotations remain unknown. Codex and
+Antigravity use assumed compatibility for this nightly. Claude uses content
+checks because its SDK does not expose the T3 version. These checks cover
+received instructions and tool metadata, not waits, devices or environments.
+The evidence for these live checks is kept outside this repository.
+
 ## Proxy 0.1.17 and T3 nightly 6978
 
 The installed T3 build is `0.1.19-nightly.20261229.6978`. The offline upgrade
 check found the sender, reference and completion helpers under renamed bundles.
-The helper behavior was reviewed and recorded in
-`test/fixtures/t3-message-formats-6978.json`. The orchestration capture in
+The helper behavior was reviewed and recorded. The nightly 7032 fixture
+replaces that record. The orchestration capture in
 `test/fixtures/t3-guidance-6978.json` covers the three Codex sections only.
 Tool descriptions, combined runtime prompts and complete Codex and Claude
 captures were not recorded, so this nightly remains assumed compatible.
@@ -52,11 +86,11 @@ or Antigravity prompt still needs its own complete capture. Codex and
 Antigravity use assumed compatibility for this nightly. Claude uses content
 checks because its SDK does not expose the T3 version.
 
-## Sender notices and references in nightly 6978
+## Sender notices and references in nightly 7032
 
-`test/fixtures/t3-message-formats-6978.json` records four sender notices,
+`test/fixtures/t3-message-formats-7032.json` records five sender notices,
 one message reference and two task completion formats from T3 Code
-`0.1.19-nightly.20261229.6978`. It includes source file hashes and synthetic
+`0.1.19-nightly.20261230.7032`. It includes source file hashes and synthetic
 identifiers. On each upgrade, run the following offline check from the proxy
 checkout against the extracted T3 app directory.
 
@@ -64,7 +98,7 @@ checkout against the extracted T3 app directory.
 node scripts/check-message-sources.mjs /path/to/extracted/app
 ```
 
-The command checks nightly 6978 only.
+The command checks nightly 7032 only.
 `test/fixtures/t3-message-formats-6627.json` remains because the smoke tests
 use it.
 

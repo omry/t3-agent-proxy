@@ -140,7 +140,7 @@ The rule assumes the leading T3 frame on an agent or automated turn belongs
 to T3. Text alone cannot prove this. User turns, missing triggers, steers,
 reinjected history, Claude and Antigravity retain the original text. If T3
 stops sending the trigger, the counters cannot detect that loss. Check the
-[message sources on upgrades](verification.md#sender-notices-and-references-in-nightly-6978).
+[message sources on upgrades](verification.md#sender-notices-and-references-in-nightly-7032).
 
 The observer checks the first line of a text block and, after a leading T3
 notice and a blank line, the first line of the request. It compares up to
@@ -285,6 +285,12 @@ orchestration sections, the request-first Antigravity envelope and the renamed
 message-source bundles. Tool descriptions and complete Codex and Claude
 captures remain unrecorded. This nightly remains assumed compatible.
 See the [verification results](verification.md#proxy-0117-and-t3-nightly-6978).
+
+The partial `0.1.19-nightly.20261230.7032` capture covers the three
+orchestration sections, the PR block, the Claude append, the Antigravity
+instructions, 17 tool descriptions and eight message formats. Tool schemas and
+waiting results remain unrecorded. This nightly remains assumed compatible.
+See the [verification results](verification.md#proxy-0118-and-t3-nightly-7032).
 
 The diagnostic describes new prerelease versions in a matching range as
 assumed compatible. Exact-version

@@ -1,0 +1,23 @@
+{
+  "sourceVersion": "0.1.19-nightly.20261230.7032",
+  "sourceNote": "Templates from apps/server/dist with synthetic IDs. T3 7032 tells a delegate from a linked environment which machine it runs on. The other formats are unchanged from 6978.",
+  "sources": {
+    "CodexAdapter-f29a93b5.mjs": "b0ca885b806dcf9e7b14979e2d798df7c4f4b37cfcbcce681fc856621cbd22b7",
+    "orchestrationV2-59e12262.mjs": "293dc252cd9eaa99f4801645c63ff1b8da9d9a30372e32cab59d4ffcea790be9",
+    "runtimeLayer-ad979445.mjs": "37646601dadfaf4095a5fdd68f845fdce48d518de7b2adce7b7220e62d5a67fd"
+  },
+  "senderNotice": [
+    "[T3 Code: the agent in T3 thread \"thread-1\" sent this message, not the user.]",
+    "[T3 Code: the agent in T3 thread \"thread-1\" on linked environment \"remote-1\" sent this message, not the user. You are running on \"machine-1\", not on that environment.]",
+    "[T3 Code: this message came through T3 Code's tools, not from the user typing in this chat.]",
+    "[T3 Code: scheduled task \"schedule-1\" sent this prompt, not the user typing in this chat.]",
+    "[T3 Code: the agent in T3 thread \"thread-1\" on linked environment \"remote-1\" sent this message, not the user. You are running on the machine it was sent to, not on that environment.]"
+  ],
+  "messageReference": [
+    "Read the message with t3_thread_read {\"threadId\":\"thread-2\",\"itemId\":\"item-1\",\"maxCharsPerItem\":20000}"
+  ],
+  "taskReference": [
+    "Delegated task finished. Read the result with task_status {\"taskId\":\"task-1\"}",
+    "Delegated tasks finished. Call task_status once per taskId in [\"task-1\",\"task-2\"]"
+  ]
+}
