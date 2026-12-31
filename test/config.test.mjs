@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { DEFAULT_ADDITIONAL_WRITABLE_ROOTS, DEFAULT_OVERRIDES, findCodexExecutable, inspectWritableRoots, loadConfig, resolveConfigFile, watchConfig, writeConfig } from '../src/config.mjs';
 
+// Keep the shared folder list of the machine out of these tests.
+const NO_FOLDERS = { T3_AGENT_PROXY_FOLDERS: '/nonexistent/t3-agent-proxy/folders.json' };
+
 async function configFile(t, config) {
   const dir = await mkdtemp(path.join(tmpdir(), 't3-proxy-config-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
@@ -15,12 +18,12 @@ async function configFile(t, config) {
 
 test('legacy autoUpdate config is ignored while the executable remains configurable', async t => {
   const file = await configFile(t, { realCodex: '/fake/codex', autoUpdate: true, privateMarker: 'ignored' });
-  assert.deepEqual(await loadConfig({ configFile: file, env: {} }), {
-    realCodex: '/fake/codex', requireCharts: true, requireIssueLinking: true, overrides: DEFAULT_OVERRIDES, additionalWritableRoots: DEFAULT_ADDITIONAL_WRITABLE_ROOTS,
+  assert.deepEqual(await loadConfig({ configFile: file, env: NO_FOLDERS }), {
+    realCodex: '/fake/codex', requireCharts: true, requireIssueLinking: true, overrides: DEFAULT_OVERRIDES, additionalWritableRoots: DEFAULT_ADDITIONAL_WRITABLE_ROOTS, additionalReadableRoots: [],
   });
   const missing = await configFile(t);
-  assert.deepEqual(await loadConfig({ configFile: missing, env: { T3_CODEX_PROXY_REAL_CODEX: '/override/codex' } }), {
-    realCodex: '/override/codex', requireCharts: true, requireIssueLinking: true, overrides: DEFAULT_OVERRIDES, additionalWritableRoots: DEFAULT_ADDITIONAL_WRITABLE_ROOTS,
+  assert.deepEqual(await loadConfig({ configFile: missing, env: { ...NO_FOLDERS, T3_CODEX_PROXY_REAL_CODEX: '/override/codex' } }), {
+    realCodex: '/override/codex', requireCharts: true, requireIssueLinking: true, overrides: DEFAULT_OVERRIDES, additionalWritableRoots: DEFAULT_ADDITIONAL_WRITABLE_ROOTS, additionalReadableRoots: [],
   });
 });
 
@@ -29,17 +32,17 @@ test('override booleans merge with enabled defaults independently', async t => {
     { reviewWorkflow: false, prWaiting: false, browserRouting: false, environmentRouting: false },
     { reviewWorkflow: true, prWaiting: true, browserRouting: true, environmentRouting: true }]) {
     const file = await configFile(t, { realCodex: '/fake/codex', overrides });
-    assert.deepEqual(await loadConfig({ configFile: file, env: {} }), {
+    assert.deepEqual(await loadConfig({ configFile: file, env: NO_FOLDERS }), {
       realCodex: '/fake/codex', requireCharts: true, requireIssueLinking: true, overrides: { ...DEFAULT_OVERRIDES, ...overrides },
-      additionalWritableRoots: [],
+      additionalWritableRoots: [], additionalReadableRoots: [],
     });
   }
 });
 
 test('additional writable roots are configured generically, normalized and deduplicated', async t => {
   const file = await configFile(t, { realCodex: '/fake/codex', additionalWritableRoots: ['/tmp/one/../one', '/tmp/two', '/tmp/two'] });
-  assert.deepEqual((await loadConfig({ configFile: file, env: {} })).additionalWritableRoots, ['/tmp/one', '/tmp/two']);
-  const env = await loadConfig({ configFile: file, env: {
+  assert.deepEqual((await loadConfig({ configFile: file, env: NO_FOLDERS })).additionalWritableRoots, ['/tmp/one', '/tmp/two']);
+  const env = await loadConfig({ configFile: file, env: { ...NO_FOLDERS,
     T3_CODEX_PROXY_ADDITIONAL_WRITABLE_ROOTS: '["/var/lib/one", "/var/lib/one"]',
   } });
   assert.deepEqual(env.additionalWritableRoots, ['/var/lib/one']);
@@ -59,10 +62,10 @@ test('writable-root inspection reports proxy-process access without writing mark
 test('invalid additional writable roots are rejected', async t => {
   for (const roots of [null, true, {}, ['relative'], ['/tmp/ok', 3], ['/tmp/ok', ''], ['/tmp/has\0nul']]) {
     const file = await configFile(t, { realCodex: '/fake/codex', additionalWritableRoots: roots });
-    await assert.rejects(loadConfig({ configFile: file, env: {} }), /^Error: invalid_additional_writable_roots$/);
+    await assert.rejects(loadConfig({ configFile: file, env: NO_FOLDERS }), /^Error: invalid_additional_writable_roots$/);
   }
   const file = await configFile(t, { realCodex: '/fake/codex' });
-  await assert.rejects(loadConfig({ configFile: file, env: {
+  await assert.rejects(loadConfig({ configFile: file, env: { ...NO_FOLDERS,
     T3_CODEX_PROXY_ADDITIONAL_WRITABLE_ROOTS: 'not-json',
   } }), /^Error: invalid_additional_writable_roots$/);
 });
@@ -71,22 +74,22 @@ test('invalid override shapes, misspellings and non-booleans fail explicitly', a
   for (const overrides of [null, true, [], 'all', { reviewWorkflow: 'false' }, { prWaiting: 0 },
     { prWaiting: null }, { prWaitng: true }, { browserRouting: 'true' }, { browserRounting: true }, { environmentRouting: 'true' }, { environmentRoutng: true }]) {
     const file = await configFile(t, { realCodex: '/fake/codex', overrides });
-    await assert.rejects(loadConfig({ configFile: file, env: {} }), /^Error: invalid_proxy_overrides$/);
+    await assert.rejects(loadConfig({ configFile: file, env: NO_FOLDERS }), /^Error: invalid_proxy_overrides$/);
   }
 });
 
 test('malformed config and relative executable paths are rejected', async t => {
   const file = await configFile(t, { realCodex: './codex', autoUpdate: false });
-  await assert.rejects(loadConfig({ configFile: file, env: {} }), /absolute_real_codex_required/);
+  await assert.rejects(loadConfig({ configFile: file, env: NO_FOLDERS }), /absolute_real_codex_required/);
   await writeFile(file, 'private-marker invalid json');
-  await assert.rejects(loadConfig({ configFile: file, env: {} }), /^Error: invalid_proxy_config$/);
+  await assert.rejects(loadConfig({ configFile: file, env: NO_FOLDERS }), /^Error: invalid_proxy_config$/);
 });
 
 test('config watcher reloads valid edits and keeps the last valid config after invalid edits', async t => {
   const file = await configFile(t, { realCodex: '/fake/codex', additionalWritableRoots: ['/initial'] });
   const changes = [];
   const events = [];
-  const stop = watchConfig(file, { env: {}, onChange: config => changes.push(config), report: event => events.push(event) });
+  const stop = watchConfig(file, { env: NO_FOLDERS, onChange: config => changes.push(config), report: event => events.push(event) });
   t.after(stop);
   await writeFile(file, JSON.stringify({ realCodex: '/fake/codex', requireCharts: false, additionalWritableRoots: ['/updated'] }));
   await new Promise((resolve, reject) => {

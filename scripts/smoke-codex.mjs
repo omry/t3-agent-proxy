@@ -154,7 +154,7 @@ requires_openai_auth = false
 `);
   child = spawn(process.execPath, [fileURLToPath(new URL('../test/fixtures/run-configured-wrapper.mjs', import.meta.url)), wrapperConfig, 'app-server'], {
     cwd: workspace,
-    env: { ...process.env, CODEX_HOME: home, T3_CODEX_PROXY_REAL_CODEX: realCodex },
+    env: { ...process.env, T3_AGENT_PROXY_FOLDERS: '/nonexistent/t3-agent-proxy/folders.json', CODEX_HOME: home, T3_CODEX_PROXY_REAL_CODEX: realCodex },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   childExit = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));

@@ -4,6 +4,8 @@ import { createGuidancePolicy } from './policy.mjs';
 import { startMcpProxy } from './mcp-proxy.mjs';
 import { MAX_FRAME_BYTES } from './framing.mjs';
 import { runProcess } from './process.mjs';
+import { inspectFolders } from './config.mjs';
+import { applyClaudeFolders } from './folders.mjs';
 
 const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(name =>
   fileURLToPath(new URL(`../bin/${name}`, import.meta.url)));
@@ -108,16 +110,19 @@ export function createClaudeRewriter(policy, proxy) {
   };
 }
 
-export function runClaudeWrapper({ realClaude, args, input, output, stderr, report = () => {}, overrides, requireCharts, requireIssueLinking }) {
+export function runClaudeWrapper({ realClaude, args, input, output, stderr, report = () => {}, overrides, requireCharts, requireIssueLinking,
+  additionalWritableRoots = [], additionalReadableRoots = [], foldersInvalid }) {
   return runProcess({ executable: realClaude, args, input, output, stderr, report, wrapperPaths: WRAPPER_PATHS,
     prepare: !isClaudeSdkInvocation(args) ? undefined : async () => {
       const policy = createClaudePolicy(overrides, report, { requireCharts, requireIssueLinking });
-      const proxy = await startMcpProxy({ report, diagnostics: () => policy.diagnostics(),
+      const proxy = await startMcpProxy({ report, diagnostics: () => ({ ...policy.diagnostics(),
+        writableRoots: inspectFolders({ additionalWritableRoots, additionalReadableRoots, foldersInvalid }) }),
         rewriteToolsList: message => policy.rewriteToolsList(message),
         shouldRewriteToolResult: name => policy.shouldRewriteToolResult(name),
         rewriteToolResult: (message, name) => policy.rewriteToolResult(message, name) });
       try {
-        return { args: await rewriteClaudeArgs(args, proxy), ...createClaudeRewriter(policy, proxy), close: () => proxy.close() };
+        const routed = await rewriteClaudeArgs(args, proxy);
+        return { args: await applyClaudeFolders(routed, { write: additionalWritableRoots, read: additionalReadableRoots }), ...createClaudeRewriter(policy, proxy), close: () => proxy.close() };
       } catch (error) { await proxy.close(); throw error; }
     } });
 }

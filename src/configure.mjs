@@ -2,6 +2,7 @@ import http from 'node:http';
 import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { DEFAULT_OVERRIDES, PROVIDERS, findExecutable, normalizeConfig, writeConfig } from './config.mjs';
+import { loadFolders, normalizeFolders, resolveFoldersFile, writeFolders } from './folders.mjs';
 
 const MAX_CONFIG_BYTES = 32 * 1024;
 const SETUP_TIMEOUT_MS = 10 * 60 * 1000;
@@ -41,7 +42,10 @@ textarea{min-height:6rem}fieldset{border:0;padding:0;margin:0}button{margin-top:
 </style></head><body><main><h1>T3 Agent Proxy: ${label} setup</h1>
 <p>This page edits the local proxy configuration. It is available only from this machine and closes after a successful save.</p>
 <form id="form"><label>${label} executable<input id="${key}" required autocomplete="off"></label>
-${provider === 'codex' ? '<label>Additional writable roots<textarea id="roots" placeholder="One absolute path per line"></textarea></label>' : ''}
+<fieldset><legend>Extra folders for every agent</legend>
+<p>Codex, Claude and Antigravity share this list.</p>
+<label>Folders agents can write to<textarea id="write" placeholder="One absolute path per line"></textarea></label>
+<label>Folders agents can read<textarea id="read" placeholder="One absolute path per line"></textarea></label></fieldset>
 <label><input type="checkbox" id="requireCharts"> Require charts for trends and comparisons</label>
 <label><input type="checkbox" id="requireIssueLinking"> Require linking issues you work on or file in T3</label>
 <fieldset><legend>Guidance overrides</legend>
@@ -54,17 +58,18 @@ ${provider === 'codex' ? '<label>Additional writable roots<textarea id="roots" p
 <label><input type="checkbox" id="sudoAuthentication"> Remove T3 sudo instructions</label></fieldset>
 <button type="submit">Save configuration</button><p id="status" role="status"></p></form></main>
 <script nonce="${nonce}">const $=id=>document.getElementById(id);const status=$('status');
-async function load(){const r=await fetch(location.pathname+'/config',{cache:'no-store'});if(!r.ok)throw Error('load_failed');const c=await r.json();$('${key}').value=c.${key}||'';for(const k of ['requireCharts','requireIssueLinking'])$(k).checked=c[k]!==false;if($('roots'))$('roots').value=(c.additionalWritableRoots||[]).join('\\n');for(const k of ['reviewWorkflow','prWaiting','browserRouting','environmentRouting','prToolRouting','deviceRouting','sudoAuthentication'])$(k).checked=c.overrides?.[k]!==false}
-$('form').addEventListener('submit',async e=>{e.preventDefault();status.textContent='Saving…';const c={${key}:$('${key}').value.trim(),requireCharts:$('requireCharts').checked,requireIssueLinking:$('requireIssueLinking').checked,...($('roots')?{additionalWritableRoots:$('roots').value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean)}:{}),overrides:{reviewWorkflow:$('reviewWorkflow').checked,prWaiting:$('prWaiting').checked,browserRouting:$('browserRouting').checked,environmentRouting:$('environmentRouting').checked,prToolRouting:$('prToolRouting').checked,deviceRouting:$('deviceRouting').checked,sudoAuthentication:$('sudoAuthentication').checked}};const r=await fetch(location.pathname+'/config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(c)});const b=await r.json().catch(()=>({}));status.textContent=r.ok?'Saved. You can close this page.':(b.error||'Save failed.')});load().catch(()=>status.textContent='Could not load the current configuration.');</script></body></html>`;
+async function load(){const r=await fetch(location.pathname+'/config',{cache:'no-store'});if(!r.ok)throw Error('load_failed');const c=await r.json();$('${key}').value=c.${key}||'';for(const k of ['requireCharts','requireIssueLinking'])$(k).checked=c[k]!==false;for(const k of ['write','read'])$(k).value=(c.folders?.[k]||[]).join('\\n');for(const k of ['reviewWorkflow','prWaiting','browserRouting','environmentRouting','prToolRouting','deviceRouting','sudoAuthentication'])$(k).checked=c.overrides?.[k]!==false;if(c.foldersInvalid)status.textContent='The shared folder list is invalid, so it is empty here. Saving replaces it.'}
+$('form').addEventListener('submit',async e=>{e.preventDefault();status.textContent='Saving…';const c={${key}:$('${key}').value.trim(),requireCharts:$('requireCharts').checked,requireIssueLinking:$('requireIssueLinking').checked,folders:Object.fromEntries(['write','read'].map(k=>[k,$(k).value.split(/\\r?\\n/).map(x=>x.trim()).filter(Boolean)])),overrides:{reviewWorkflow:$('reviewWorkflow').checked,prWaiting:$('prWaiting').checked,browserRouting:$('browserRouting').checked,environmentRouting:$('environmentRouting').checked,prToolRouting:$('prToolRouting').checked,deviceRouting:$('deviceRouting').checked,sudoAuthentication:$('sudoAuthentication').checked}};const r=await fetch(location.pathname+'/config',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(c)});const b=await r.json().catch(()=>({}));status.textContent=r.ok?'Saved. You can close this page.':(b.error||'Save failed.')});load().catch(()=>status.textContent='Could not load the current configuration.');</script></body></html>`;
 }
 
 async function initialConfig(configFile, env, provider) {
   try {
-    const raw = JSON.parse(await readFile(configFile, 'utf8'));
-    return normalizeConfig(raw, provider);
+    const { additionalWritableRoots, ...config } = normalizeConfig(JSON.parse(await readFile(configFile, 'utf8')), provider);
+    // Saving moves the earlier Codex-only list into the shared one.
+    return { ...config, folders: { write: additionalWritableRoots ?? [], read: [] } };
   } catch {
     const { key, executable } = PROVIDERS[provider];
-    return { [key]: findExecutable(executable, env), requireCharts: true, requireIssueLinking: true, overrides: { ...DEFAULT_OVERRIDES }, ...(provider === 'codex' ? { additionalWritableRoots: [] } : {}) };
+    return { [key]: findExecutable(executable, env), requireCharts: true, requireIssueLinking: true, overrides: { ...DEFAULT_OVERRIDES } };
   }
 }
 
@@ -76,7 +81,11 @@ function requestIsLocal(request, origin, host) {
 
 export async function runConfigurator({ configFile, env = process.env, input = process.stdin, output = process.stdout, provider = 'codex' } = {}) {
   const token = randomBytes(32).toString('hex');
-  const config = await initialConfig(configFile, env, provider);
+  const foldersFile = resolveFoldersFile({ env });
+  const config = { folders: { write: [], read: [] }, ...await initialConfig(configFile, env, provider) };
+  // Keep the page available when the list is invalid, so that it can be corrected here.
+  try { config.folders = await loadFolders({ foldersFile, env }) ?? config.folders; }
+  catch { config.folders = { write: [], read: [] }; config.foldersInvalid = true; }
   let saved = false;
   let resolveDone;
   const done = new Promise(resolve => { resolveDone = resolve; });
@@ -93,9 +102,13 @@ export async function runConfigurator({ configFile, env = process.env, input = p
     if (request.method === 'GET' && request.url === `${base}/config`) return send(response, 200, config);
     if (request.method !== 'POST' || request.url !== `${base}/config`) return send(response, 404, { error: 'not_found' });
     try {
-      const parsed = JSON.parse(await boundedBody(request));
-      const next = await writeConfig(configFile, parsed, { provider });
-      Object.assign(config, next);
+      const { folders, foldersInvalid: _state, additionalWritableRoots: _moved, ...parsed } = JSON.parse(await boundedBody(request));
+      const checked = normalizeFolders(folders ?? config.folders, { env });
+      normalizeConfig(parsed, provider);
+      // Write the shared list first. The earlier list is dropped after it moves.
+      await writeFolders(foldersFile, checked, { env });
+      const { additionalWritableRoots: _empty, ...next } = await writeConfig(configFile, parsed, { provider });
+      Object.assign(config, next, { folders: checked });
       saved = true;
       send(response, 200, { ok: true });
       resolveDone();

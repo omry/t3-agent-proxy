@@ -40,7 +40,7 @@ try {
   for (const dir of additionalDirectories) await mkdir(dir);
   session = query({ prompt: user, options: {
     pathToClaudeCodeExecutable: binary,
-    env: { ...process.env, CLAUDE_CONFIG_DIR: root, T3_CLAUDE_PROXY_REAL_CLAUDE: fake,
+    env: { ...process.env, T3_AGENT_PROXY_FOLDERS: '/nonexistent/t3-agent-proxy/folders.json', CLAUDE_CONFIG_DIR: root, T3_CLAUDE_PROXY_REAL_CLAUDE: fake,
       T3_CLAUDE_PROXY_CONFIG: path.join(root, 'config.json') },
     cwd: root, additionalDirectories, settingSources: [], persistSession: false, settings: { disableAllHooks: true },
     systemPrompt: { type: 'preset', preset: 'claude_code', append: fixture.appendSystemPromptWithDevices + suffix },

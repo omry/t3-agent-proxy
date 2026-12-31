@@ -1,5 +1,5 @@
 import { fileURLToPath } from 'node:url';
-import { inspectWritableRoots, watchConfig } from './config.mjs';
+import { inspectFolders, loadConfig, watchConfig } from './config.mjs';
 import { createPolicy } from './policy.mjs';
 import { startMcpProxy } from './mcp-proxy.mjs';
 import { PROXY_CHECK_REQUEST_GUIDANCE } from './diagnostics.mjs';
@@ -54,7 +54,7 @@ export function rewriteClientMessage(message, proxy, report, policy, additionalW
 }
 
 export async function runWrapper({ realCodex, args, input, output, stderr,
-  report = () => {}, overrides, requireCharts = true, requireIssueLinking = true, additionalWritableRoots, configFile }) {
+  report = () => {}, overrides, requireCharts = true, requireIssueLinking = true, additionalWritableRoots, additionalReadableRoots, foldersInvalid, configFile }) {
   const appServer = args[0] === 'app-server';
   const subcommands = ['generate-ts', 'generate-json-schema', 'help', 'daemon', 'proxy'];
   const passThrough = !appServer || args.some(x => subcommands.includes(x) || ['--help', '-h', '--print-startup-config'].includes(x));
@@ -69,10 +69,10 @@ export async function runWrapper({ realCodex, args, input, output, stderr,
     prepare: passThrough ? undefined : async () => {
       let policy, clientVersion, initialized = false, stopConfigWatch;
       const providerGuard = createCodexProviderGuard(report);
-      let liveOverrides = overrides, liveRoots = additionalWritableRoots;
+      let liveOverrides = overrides, liveFolders = { additionalWritableRoots, additionalReadableRoots, foldersInvalid };
       const currentPolicy = () => policy ??= createPolicy(clientVersion, report, liveOverrides, { requireCharts, requireIssueLinking });
       const proxy = await startMcpProxy({ report,
-        diagnostics: () => ({ ...currentPolicy().diagnostics(), writableRoots: inspectWritableRoots(liveRoots) }),
+        diagnostics: () => ({ ...currentPolicy().diagnostics(), writableRoots: inspectFolders(liveFolders) }),
         rewriteToolsList: message => currentPolicy().rewriteToolsList(message),
         shouldRewriteToolResult: name => currentPolicy().shouldRewriteToolResult(name),
         rewriteToolResult: (message, name) => currentPolicy().rewriteToolResult(message, name) });
@@ -82,7 +82,7 @@ export async function runWrapper({ realCodex, args, input, output, stderr,
         requireCharts = config.requireCharts;
         requireIssueLinking = config.requireIssueLinking;
         liveOverrides = config.overrides;
-        liveRoots = config.additionalWritableRoots;
+        liveFolders = config;
         if (changed) policy = undefined;
       } });
       return {
@@ -93,9 +93,14 @@ export async function runWrapper({ realCodex, args, input, output, stderr,
             clientVersion = client?.name === 'T3 Code' ? client.version : undefined;
             policy = undefined;
           }
+          // Read the shared list for each turn. This app-server serves many
+          // conversations and can run for days after the list changes.
+          if (configFile && message?.method === 'turn/start') {
+            try { liveFolders = await loadConfig({ configFile }); } catch { /* Keep the last valid configuration. */ }
+          }
           const checked = await providerGuard.input(message);
           if (checked instanceof LocalReply) return checked;
-          return rewriteClientMessage(checked, proxy, report, currentPolicy(), liveRoots);
+          return rewriteClientMessage(checked, proxy, report, currentPolicy(), liveFolders.additionalWritableRoots);
         },
         rewriteOutput: message => providerGuard.output(message),
         close: async () => { providerGuard.close(); stopConfigWatch?.(); await proxy.close(); },

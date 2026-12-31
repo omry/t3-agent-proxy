@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
+import { loadFolders } from './folders.mjs';
 
 export const DEFAULT_OVERRIDES = Object.freeze({ reviewWorkflow: true, prWaiting: true, browserRouting: true, environmentRouting: true,
   prToolRouting: true, deviceRouting: true, sudoAuthentication: true });
@@ -75,6 +76,15 @@ export function inspectWritableRoots(roots = []) {
   return { paths: [...configured], entries, configured: configured.length, processWritable, status };
 }
 
+export function inspectFolders({ additionalWritableRoots, additionalReadableRoots = [], foldersInvalid = false }) {
+  return { ...inspectWritableRoots(additionalWritableRoots), ...(foldersInvalid ? { status: 'invalid_list' } : {}),
+    readable: additionalReadableRoots.map(entry => {
+      let processReadable = false;
+      try { accessSync(entry, fsConstants.R_OK); processReadable = true; } catch { /* Report the failed folder. */ }
+      return { path: entry, processReadable };
+    }) };
+}
+
 export function normalizeConfig(config = {}, provider = 'codex') {
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('invalid_proxy_config');
   const key = PROVIDERS[provider]?.key;
@@ -94,7 +104,17 @@ export function normalizeConfig(config = {}, provider = 'codex') {
   return { ...settings, additionalWritableRoots: resolveAdditionalWritableRoots(additionalWritableRoots) };
 }
 
-export async function loadConfig({ configFile, env = process.env, provider = 'codex' } = {}) {
+// The shared list applies to every provider. Before 0.1.19 only Codex had a
+// list, in its own configuration. Codex still reads it when no shared list exists.
+async function withFolders(settings, foldersFile, env) {
+  let folders;
+  try { folders = await loadFolders({ foldersFile, env }); }
+  catch { return { ...settings, additionalWritableRoots: [], additionalReadableRoots: [], foldersInvalid: true }; }
+  return { ...settings, additionalWritableRoots: folders?.write ?? settings.additionalWritableRoots ?? [],
+    additionalReadableRoots: folders?.read ?? [] };
+}
+
+export async function loadConfig({ configFile, foldersFile, env = process.env, provider = 'codex' } = {}) {
   const info = PROVIDERS[provider];
   if (!info) throw new Error('unsupported_proxy_provider');
   configFile ??= resolveConfigFile({ env, provider, packageConfigFile: new URL(info.local, import.meta.url) });
@@ -112,11 +132,12 @@ export async function loadConfig({ configFile, env = process.env, provider = 'co
     try { config = { ...config, additionalWritableRoots: JSON.parse(env.T3_CODEX_PROXY_ADDITIONAL_WRITABLE_ROOTS) }; }
     catch { throw new Error('invalid_additional_writable_roots'); }
   }
-  return normalizeConfig(config, provider);
+  return withFolders(normalizeConfig(config, provider), foldersFile, env);
 }
 
 export async function writeConfig(configFile, config, { provider = 'codex' } = {}) {
   const normalized = normalizeConfig(config, provider);
+  if (!normalized.additionalWritableRoots?.length) delete normalized.additionalWritableRoots;
   const directory = path.dirname(configFile instanceof URL ? fileURLToPath(configFile) : configFile);
   const target = configFile instanceof URL ? fileURLToPath(configFile) : configFile;
   await mkdir(directory, { recursive: true, mode: 0o700 });
