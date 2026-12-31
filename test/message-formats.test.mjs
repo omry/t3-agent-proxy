@@ -7,7 +7,7 @@ import { createAntigravityPolicy, createAntigravityRewriter, rewriteAntigravityP
 import { createUpstreamReview } from '../src/upstream.mjs';
 import { proxyCheckResult } from '../src/diagnostics.mjs';
 import { DEFAULT_OVERRIDES } from '../src/config.mjs';
-import fixture from './fixtures/t3-message-formats-6978.json' with { type: 'json' };
+import fixture from './fixtures/t3-message-formats-7032.json' with { type: 'json' };
 
 const { sourceVersion, senderNotice, messageReference, taskReference } = fixture;
 const request = senderNotice[0] + '\n\n' + messageReference[0];
@@ -21,7 +21,7 @@ function codexTurn(text = request, turnTrigger = 'agent') {
     } } };
 }
 
-test('6978 strips exactly one matching notice and keeps the original trigger, references and attachments', () => {
+test('7032 strips exactly one matching notice and keeps the original trigger, references and attachments', () => {
   for (const [index, notice] of senderNotice.entries()) {
     const trigger = index === 3 ? 'automation' : 'agent';
     const policy = createPolicy(sourceVersion);
@@ -113,11 +113,11 @@ test('a stripped diagnostic request never acquires the bare user-request instruc
   assert.equal(message.params.additionalContext.t3_codex_proxy_check, undefined);
 });
 
-test('6978 message formats compare without storing identifiers or interpreting the body', () => {
+test('7032 message formats compare without storing identifiers or interpreting the body', () => {
   const review = createUpstreamReview(assert.fail);
   for (const [surface, examples] of Object.entries({ senderNotice, messageReference, taskReference })) {
     for (const example of examples) {
-      const other = example.replace(/"(?:thread|task|item|remote|schedule)-\d"/g, JSON.stringify('private-"id\\with]escapes'));
+      const other = example.replace(/"(?:thread|task|item|remote|schedule|machine)-\d"/g, JSON.stringify('private-"id\\with]escapes'));
       review.observeMessage(other);
       assert.equal(review.diagnostics()[surface], 'unchanged');
     }

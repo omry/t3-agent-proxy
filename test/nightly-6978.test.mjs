@@ -13,7 +13,7 @@ test('6978 partial capture keeps assumed compatibility and stable local policy',
   assert.deepEqual(selectCompatibility(capture.sourceVersion), { fixSet: 'current', tested: false });
   const policy = createPolicy(capture.sourceVersion);
   for (const [key, values, surface, expected] of [
-    ['t3_code_orchestration_01', Object.values(capture.review), 'review', 'changed'],
+    ['t3_code_orchestration_01', Object.values(capture.review), 'review', 'unchanged'],
     ['t3_code_orchestration_02', [capture.threads.default], 'threads', 'changed'],
     ['t3_code_orchestration_03', [capture.visuals], 'visuals', 'unchanged'],
   ]) {

@@ -52,7 +52,7 @@ test('local tool descriptions explain scheduling, settling and T3 sidebar layout
   assert.match(descriptions.delete_scheduled_task, /A run already in progress may continue/);
   assert.doesNotMatch(descriptions.delete_scheduled_task, /stop it immediately/);
   assert.match(descriptions.t3_thread_organize, /current thread takes effect at turn end/);
-  assert.match(descriptions.t3_thread_organize, /failed turn or a queued message keeps it active/);
+  assert.match(descriptions.t3_thread_organize, /failed turn or a queued message cancels it/);
   assert.match(descriptions.t3_theme_read, /layout of thread rows in the sidebar/);
   assert.match(descriptions.t3_theme_set, /T3 Code's theme.*sidebar.*`sidebarRowLayout` when the user asks/);
 });
@@ -78,7 +78,7 @@ test('thread launch lookup and worktree continuation guidance preserve old and n
   const expected = {
     t3_thread_launch: 'Start a top-level thread. If supported, use a new `clientRequestId` for each launch and reuse it for retries.',
     t3_thread_list: 'List threads newest first by project or across projects. If supported, pass `clientRequestId` to find your active launch. A missing result can mean the launch is still in progress.',
-    t3_worktree_handoff: 'Move this thread to a new worktree and branch. Call last in the turn. Check the continuation result. Newer builds resume automatically. Older builds may require `continuationPrompt`.',
+    t3_worktree_handoff: 'Move this thread to a new worktree and branch. `git worktree add` does not move it. If the thread is already in a worktree, use `git worktree add` for another checkout. Call last in the turn. Check the continuation result. Newer builds resume automatically. Older builds may require `continuationPrompt`.',
   };
   for (const enabled of [true, false]) {
     const overrides = Object.fromEntries(Object.keys(DEFAULT_OVERRIDES).map(key => [key, enabled]));
