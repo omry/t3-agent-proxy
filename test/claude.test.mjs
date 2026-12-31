@@ -12,6 +12,9 @@ import { createClaudePolicy, rewriteClaudeAppend, rewriteClaudeArgs, createClaud
 import { REVIEW_GUIDANCE, DELEGATE_WAITING_GUIDANCE, BROWSER_ROUTING_GUIDANCE, PR_WAITING_GUIDANCE, WORKFLOW_WAITING_NEXT } from '../src/policy.mjs';
 import { DEFAULT_OVERRIDES, normalizeConfig, resolveConfigFile, loadConfig, writeConfig } from '../src/config.mjs';
 import { proxyCheckResult } from '../src/diagnostics.mjs';
+
+// Keep the shared folder list of the machine out of these tests.
+const NO_FOLDERS = { T3_AGENT_PROXY_FOLDERS: '/nonexistent/t3-agent-proxy/folders.json' };
 const CLAUDE_DEVICE_TOOL_SEARCH = 'Load them with ToolSearch';
 
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/t3-claude-guidance-5611.json', import.meta.url)));
@@ -232,7 +235,7 @@ test('Claude configuration is separate, requires no Codex executable, and reject
   assert.throws(() => normalizeConfig({ realCodex: fake }, 'claude'), /absolute_real_claude_required/);
   assert.throws(() => normalizeConfig({ realClaude: fake, additionalWritableRoots: ['/tmp'] }, 'claude'), /claude_writable_roots_unsupported/);
   await writeConfig(configFile, { realClaude: fake, overrides: { reviewWorkflow: false } }, { provider: 'claude' });
-  const result = await loadConfig({ configFile, provider: 'claude', env: {} });
+  const result = await loadConfig({ configFile, provider: 'claude', env: NO_FOLDERS });
   assert.equal(result.realClaude, fake);
   assert.equal(result.overrides.reviewWorkflow, false);
   assert.equal('realCodex' in result, false);
@@ -267,7 +270,7 @@ test('Claude executable forwards SDK traffic, repairs authenticated MCP metadata
   t.after(() => new Promise(resolve => { upstream.closeAllConnections(); upstream.close(resolve); }));
   const config = { mcpServers: { 't3-code': { type: 'http', url: `http://127.0.0.1:${upstream.address().port}/mcp`, headers: { Authorization: 'test-only' } } } };
   const child = spawn(process.execPath, [binary, ...sdkArgs, '--mcp-config', JSON.stringify(config)], {
-    env: { ...process.env, T3_CLAUDE_PROXY_REAL_CLAUDE: fake, T3_CLAUDE_PROXY_CONFIG: '/tmp/nonexistent-claude-test-config.json' },
+    env: { ...process.env, ...NO_FOLDERS, T3_CLAUDE_PROXY_REAL_CLAUDE: fake, T3_CLAUDE_PROXY_CONFIG: '/tmp/nonexistent-claude-test-config.json' },
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   const closed = once(child, 'close');

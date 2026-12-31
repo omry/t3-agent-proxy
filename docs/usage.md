@@ -50,8 +50,8 @@ permissions. The normal app-server process never exposes this page.
    send `proxy-check`.
 
 Existing conversations use the wrapper when resumed after the restart. A new
-conversation is not required. Changes to `requireCharts`, `requireIssueLinking`, overrides and writable
-roots reload for later turns. Changes to `realCodex` require another T3 restart.
+conversation is not required. Changes to `requireCharts`, `requireIssueLinking`, overrides and the shared
+folder list reload for later turns. Changes to `realCodex` require another T3 restart.
 
 ## Configuration file
 
@@ -62,7 +62,6 @@ The setup page edits a file with this shape:
   "realCodex": "/absolute/path/to/codex",
   "requireCharts": true,
   "requireIssueLinking": true,
-  "additionalWritableRoots": [],
   "overrides": {
     "reviewWorkflow": true,
     "prWaiting": true,
@@ -368,17 +367,47 @@ and non-boolean values are rejected. Legacy unrelated top-level properties
 remain ignored. The executable environment override does not override these flags.
 
 The proxy watches its configuration while the app-server runs. Valid changes to
-`requireCharts`, `requireIssueLinking`, overrides and writable roots apply to subsequent turns. A malformed edit keeps
+`requireCharts`, `requireIssueLinking`, overrides and the shared folder list apply to subsequent turns. A malformed edit keeps
 the last valid configuration. Changes to `realCodex` require a T3 restart
 because the Codex child is already running. Neither disabling a fix nor
 restarting erases older instructions already retained in conversation history.
 
-The optional top-level `additionalWritableRoots` array configures extra
-absolute paths for `workspaceWrite` turn policies. Existing writable roots,
-network settings, and other sandbox fields remain intact; read-only and
-full-access policies are unchanged. Duplicate paths are removed. The
-`T3_CODEX_PROXY_ADDITIONAL_WRITABLE_ROOTS` environment variable can override
-the configured array with a JSON array. Invalid values are rejected at startup.
+### Extra folders
+
+Codex, Claude and Antigravity share one list of extra folders. The setup page
+of each provider edits the same file, `~/.config/t3-agent-proxy/folders.json`
+(under `XDG_CONFIG_HOME` when set). `T3_AGENT_PROXY_FOLDERS` selects another
+absolute path.
+
+```json
+{
+  "write": ["~/.local/state/example"],
+  "read": ["~/.config/example"]
+}
+```
+
+Paths must be absolute or start with `~/`. Write access includes read access.
+There are no per-provider entries.
+
+| Provider | `write` | `read` |
+| --- | --- | --- |
+| Codex | Added to `workspaceWrite` turns. Read-only and full-access turns stay unchanged. | No change. This list does not alter what Codex can read. |
+| Claude | `permissions.additionalDirectories` and `sandbox.filesystem.allowWrite` | A `Read` allow rule |
+| Antigravity | A `write_file` allow rule | A `read_file` allow rule |
+
+This list only opens folders. A `read` entry does not block writing when the
+provider allows it for another reason, for example when Claude's own sandbox is
+off. It is not a deny list.
+
+Codex applies a changed list to later turns. Claude and Antigravity apply it to
+new sessions. If the file is invalid, no extra folders are open and `proxy-check`
+reports the problem. The agents still start.
+
+Before 0.1.19 only Codex had such a list, `additionalWritableRoots` in its own
+configuration. Codex still reads that setting and the
+`T3_CODEX_PROXY_ADDITIONAL_WRITABLE_ROOTS` variable when `folders.json` does not
+exist. When you save the Codex setup page, it moves the setting into the shared
+list. The other providers can then use those folders too.
 
 The proxy adds a read-only `proxy-check` tool on the final MCP discovery page.
 For a `turn/start` request whose only input is the exact text `proxy-check` or
@@ -393,10 +422,10 @@ direct chat-command response from the wrapper.
 The result includes a read-only writable-root block with one row per configured
 directory. When roots are configured, the checklist gives the agent a
 create/verify/delete marker test to run in the current turn. Each row has one
-status symbol: `✅` only when both the proxy process and Codex turn pass; `❌`
+status symbol: `✅` only when both the proxy process and agent turn pass; `❌`
 when either check fails; or `❓` when the turn check is unavailable. The text
 after the symbol names the failed or missing check. The proxy-side status alone
-does not prove access from the Codex turn sandbox and does not create marker
+does not prove access from the agent's sandbox and does not create marker
 files. Each row renders the full absolute directory path as a Markdown link.
 Both `t3-code` and `t3-code-direct` use the same proxy policy. The wrapper keeps
 their enabled/disabled tool lists, direct-exposure settings, authentication and

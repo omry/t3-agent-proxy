@@ -104,9 +104,10 @@ proxy replaces T3 instruction fields with local text. It gives no version
 guarantee. The model must inspect its actual context before declaring any
 compatibility check passed.
 
-Codex-specific writable-root policy does not apply to Claude. The Claude
-configuration rejects nonempty `additionalWritableRoots`; use Claude/T3's own
-permission settings for its workspace. Windows `.cmd`/`.bat` launchers with SDK
+Claude uses the [shared folder list](usage.md#extra-folders). The proxy merges it
+into the `--settings` argument at launch and keeps every existing setting. This
+grants file access only. Unlike `--add-dir`, it does not load skills or subagents
+from those folders. Windows `.cmd`/`.bat` launchers with SDK
 JSON arguments are not supported; use the native executable. Claude support
 has only been checked locally on Linux so far.
 

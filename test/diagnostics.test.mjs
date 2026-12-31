@@ -303,7 +303,7 @@ test('proxy-check supplies an agent-side writable-root test when roots are confi
     path: '/tmp/root with spaces', processWritable: true, status: 'pending', agentCheck: 'required',
   }]);
   assert.ok(result.content[0].text.includes('Sandbox write check: pending agent verification for 1 configured root(s).'));
-  assert.ok(result.content[0].text.includes('Writable roots (per directory):\n- ❓ [/tmp/root with spaces](</tmp/root with spaces>): proxy writable; Codex turn pending marker test'));
+  assert.ok(result.content[0].text.includes('Writable roots (per directory):\n- ❓ [/tmp/root with spaces](</tmp/root with spaces>): proxy writable; agent turn pending marker test'));
   assert.ok(result.content[0].text.includes("mktemp --tmpdir=\"$root\" \".t3-codex-proxy-check.XXXXXX\""));
   assert.ok(result.content[0].text.includes("'/tmp/root with spaces'"));
   assert.ok(result.content[0].text.includes('exactly one status symbol at the start'));
@@ -323,7 +323,7 @@ test('proxy-check explains a failed proxy-process root with one non-green symbol
   assert.deepEqual(result.structuredContent.writableRoots.entries, [{
     path: '/unavailable', processWritable: false, status: 'fail', agentCheck: 'required',
   }]);
-  assert.ok(result.content[0].text.includes('- ❌ [/unavailable](</unavailable>): proxy process cannot write; Codex turn marker test still required'));
+  assert.ok(result.content[0].text.includes('- ❌ [/unavailable](</unavailable>): proxy process cannot write; agent turn marker test still required'));
 });
 
 test('new nightlies use open-ended support without an exact-version coverage warning', () => {

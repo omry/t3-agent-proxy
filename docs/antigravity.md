@@ -26,9 +26,17 @@ A minimal configuration is:
 
 `T3_ANTIGRAVITY_PROXY_CONFIG` selects an absolute configuration path.
 `T3_ANTIGRAVITY_PROXY_REAL_ANTIGRAVITY` overrides the executable path.
-The same seven guidance switches apply as for the other providers. Additional
-Codex writable roots are not supported. T3 and Antigravity retain control of
-permission modes and authentication.
+If a version manager installs Antigravity, select a path that follows the current
+version, such as a `latest` link. A path to one version stays on that version.
+The same seven guidance switches apply as for the other providers. T3 and
+Antigravity retain control of permission modes and authentication.
+
+Antigravity uses the [shared folder list](usage.md#extra-folders). T3 starts
+Antigravity with its own profile and rewrites `settings.json` there at each
+launch, so rules in `~/.gemini/antigravity-cli/settings.json` have no effect. The
+proxy adds the folder rules to `config/config.json` in that profile. It records
+the rules that it added, removes them when they leave the list, and keeps all
+other rules.
 
 Set `"requireIssueLinking": false` at the top level to make
 [issue linking](usage.md#issue-linking) optional. The default is `true`.

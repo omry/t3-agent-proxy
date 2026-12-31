@@ -6,6 +6,8 @@ import { selectCompatibility } from './compatibility.mjs';
 import { SseRewrite } from './framing.mjs';
 import { readBounded, startMcpProxy } from './mcp-proxy.mjs';
 import { runProcess } from './process.mjs';
+import { inspectFolders } from './config.mjs';
+import { applyAntigravityFolders } from './folders.mjs';
 
 const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(name =>
   fileURLToPath(new URL(`../bin/${name}`, import.meta.url)));
@@ -202,15 +204,19 @@ export function createAntigravityRewriter({ proxy, overrides, requireCharts, req
   };
 }
 
-export function runAntigravityWrapper({ realAntigravity, args, input, output, stderr, report = () => {}, overrides, requireCharts, requireIssueLinking }) {
+export function runAntigravityWrapper({ realAntigravity, args, input, output, stderr, report = () => {}, overrides, requireCharts, requireIssueLinking,
+  additionalWritableRoots = [], additionalReadableRoots = [], foldersInvalid }) {
   return runProcess({ executable: realAntigravity, args, input, output, stderr, report, wrapperPaths: WRAPPER_PATHS,
     prepare: !isAntigravityAcpInvocation(args) ? undefined : async () => {
       let rewriter;
       const proxy = await startMcpProxy({ report, deferredTools: true,
-        diagnostics: () => rewriter.diagnostics(), rewriteToolsList: message => rewriter.rewriteToolsList(message),
+        diagnostics: () => ({ ...rewriter.diagnostics(),
+          writableRoots: inspectFolders({ additionalWritableRoots, additionalReadableRoots, foldersInvalid }) }),
+        rewriteToolsList: message => rewriter.rewriteToolsList(message),
         shouldRewriteToolResult: name => rewriter.shouldRewriteToolResult(name),
         rewriteToolResult: (message, name) => rewriter.rewriteToolResult(message, name) });
       try {
+        await applyAntigravityFolders(args, { write: additionalWritableRoots, read: additionalReadableRoots }, report);
         // T3's terminal fallback must use the same route as native MCP tools.
         const env = { ...process.env };
         if (env.T3_ACP_MCP_ENDPOINT) env.T3_ACP_MCP_ENDPOINT = proxy.register(env.T3_ACP_MCP_ENDPOINT);

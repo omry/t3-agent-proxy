@@ -13,6 +13,9 @@ import { DEFAULT_OVERRIDES, normalizeConfig, resolveConfigFile, loadConfig, writ
 import { REVIEW_GUIDANCE, DELEGATE_WAITING_GUIDANCE, BROWSER_ROUTING_GUIDANCE, PR_WAITING_GUIDANCE, WORKFLOW_WAITING_NEXT, THREAD_WAIT_END_TURN } from '../src/policy.mjs';
 import { proxyCheckResult } from '../src/diagnostics.mjs';
 
+// Keep the shared folder list of the machine out of these tests.
+const NO_FOLDERS = { T3_AGENT_PROXY_FOLDERS: '/nonexistent/t3-agent-proxy/folders.json' };
+
 const fixture = JSON.parse(readFileSync(new URL('./fixtures/t3-antigravity-guidance-5611.json', import.meta.url)));
 const codex = JSON.parse(readFileSync(new URL('./fixtures/t3-guidance-5611.json', import.meta.url)));
 const binary = fileURLToPath(new URL('../bin/agy', import.meta.url));
@@ -336,7 +339,7 @@ test('only ACP invocation is parsed; configuration is provider specific and priv
   assert.throws(()=>normalizeConfig({realAntigravity:fake,additionalWritableRoots:['/tmp']},'antigravity'),/antigravity_writable_roots_unsupported/);
   const configFile=path.join(root,'proxy.json');
   await writeConfig(configFile,{realAntigravity:fake},{provider:'antigravity'});
-  assert.equal((await loadConfig({provider:'antigravity',configFile,env:{}})).realAntigravity,fake);
+  assert.equal((await loadConfig({provider:'antigravity',configFile,env:NO_FOLDERS})).realAntigravity,fake);
   assert.equal((await stat(configFile)).mode & 0o777,0o600);
   const report=proxyCheckResult(policy().diagnostics(),{tools:[]});
   assert.equal(report.structuredContent.compatibility,'assumed');
@@ -368,7 +371,7 @@ test('Antigravity executable forwards ACP and authenticated deferred MCP traffic
   upstream.listen(0,'127.0.0.1');await once(upstream,'listening');
   t.after(()=>new Promise(resolve=>{upstream.closeAllConnections();upstream.close(resolve);}));
   const endpoint=`http://127.0.0.1:${upstream.address().port}/mcp`;
-  const child=spawn(process.execPath,[binary,'acp'],{env:{...process.env,T3_ANTIGRAVITY_PROXY_REAL_ANTIGRAVITY:fake,
+  const child=spawn(process.execPath,[binary,'acp'],{env:{...process.env,...NO_FOLDERS,T3_ANTIGRAVITY_PROXY_REAL_ANTIGRAVITY:fake,
     T3_ANTIGRAVITY_PROXY_CONFIG:'/tmp/no-agy-config-test.json',T3_ACP_MCP_ENDPOINT:endpoint,
     T3CODE_THREAD_ID:'fake-thread',T3_ACP_MCP_AUTHORIZATION:'test-only'},stdio:['pipe','pipe','pipe']});
   t.after(()=>child.kill('SIGKILL'));

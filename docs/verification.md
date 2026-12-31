@@ -1,5 +1,31 @@
 # Verification
 
+## Proxy 0.1.19 and the shared folder list
+
+Isolated checks ran the native Antigravity 1.5.24 and 1.6.7 executables through
+the wrapper with a local fake model and temporary folders. With the list, a
+sandboxed command wrote to the `write` folder and read the `read` folder. The
+`read` folder stayed read-only and the sandbox stayed active. Without the list,
+neither folder was visible. Rules in `~/.gemini/antigravity-cli/settings.json`
+had no effect when Antigravity used a separate profile, as it does under T3.
+
+The native Claude Code CLI 2.1.358 ran through the wrapper with Claude Haiku 5.5.
+With the list, it wrote only to the `write` folder and read the `read` folder.
+Without the list, it could do neither.
+
+Live checks on December 31, 2026 used T3 nightly 7032. Codex on both connections
+and Antigravity 1.6.7 on its direct connection ran in Auto mode with an active
+sandbox. Each wrote to the `write` folders, read the `read` folders and could not
+write to the home directory. Claude passed the same folder tests in Auto mode
+without its own sandbox.
+
+The ten instruction checks passed on five of six connections. One Codex session
+failed PR waiting because it read a conditional instruction in
+`watch_pull_request` as unconditional. That text did not change in this release.
+Two repeat sessions passed that item. One of them passed all ten. The other
+failed sudo authentication because of the user's own `AGENTS.md`, which the proxy
+does not add. The evidence for these live checks is kept outside this repository.
+
 ## Proxy 0.1.18 and T3 nightly 7032
 
 The installed T3 build is `0.1.19-nightly.20261230.7032`. Proxy 0.1.17 worked

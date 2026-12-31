@@ -71,9 +71,9 @@ API, CLI, or connector is the better interface.
   with local wording.
 - Routes T3 MCP connections through a loopback proxy and adds the read-only
   `proxy-check` diagnostic. Preserves authentication and stateless MCP metadata.
-- For Codex, adds configured writable roots to workspace-write turns and
-  reports both proxy-process access and the current Codex turn's marker test.
-  Claude and Antigravity keep their own permission settings.
+- Opens one [shared list of extra folders](docs/usage.md#extra-folders) in the
+  sandbox and permission settings of every provider. `proxy-check` reports both
+  proxy-process access and a test from the current agent turn.
 
 Local instruction replacement also applies to unsupported versions. Claude's SDK combines T3
 instructions, workspace details and custom launch text in one append field.
@@ -126,6 +126,7 @@ The provider commands are `t3-codex-proxy`, `t3-claude-proxy`, and
 | Claude | `~/.config/t3-claude-proxy/config.json` | `T3_CLAUDE_PROXY_CONFIG` |
 | Antigravity | `~/.config/t3-antigravity-proxy/config.json` | `T3_ANTIGRAVITY_PROXY_CONFIG` |
 
+All providers share the extra folders in `~/.config/t3-agent-proxy/folders.json`.
 When set, `XDG_CONFIG_HOME` replaces `~/.config`. Existing Codex setup remains
 valid. The package rename does not migrate provider configuration or change
 which executable T3 launches.
@@ -143,7 +144,7 @@ executable. Claude uses the wrapper when T3 starts its next SDK process; its
 configuration is read at process startup. Coordinate any interruption before
 restarting a shared backend.
 
-See [Codex configuration and compatibility](docs/usage.md) for writable roots,
+See [Codex configuration and compatibility](docs/usage.md) for extra folders,
 version support and hot reload, and [Claude setup and limitations](docs/claude.md)
 for its protocol, configuration and compatibility boundary. See
 [Antigravity setup and limits](docs/antigravity.md) for the new ACP adapter.
@@ -158,7 +159,7 @@ proxy-check
 
 Claude may need ToolSearch to discover the `proxy-check` MCP tool. The diagnostic
 checks actual received guidance and tool descriptions, MCP connectivity, and
-any configured Codex writable roots. Waiting-tool descriptions and complete
+any configured extra folders. Waiting-tool descriptions and complete
 output schemas come from the authenticated upstream tool list after rewrites;
 the model must inspect its own visible context before reporting PASS.
 The separate upstream comparison flags changes for review even when all ten

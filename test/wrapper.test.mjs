@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { chmod, copyFile, cp, mkdir, mkdtemp, symlink, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { createInterface } from 'node:readline';
 import http from 'node:http';
 import { once } from 'node:events';
 import { PR_WAITING_GUIDANCE, REVIEW_GUIDANCE } from '../src/policy.mjs';
@@ -116,7 +117,7 @@ test('diagnostic routing leaves discussion, attachments, non-T3 contexts and rei
 });
 
 function launch(t, args = ['app-server'], realCodex = fake, t3Version = fixture.sourceVersion.slice(1)) {
-  const child = spawn(process.execPath, [binary, ...args], { env: { ...process.env, T3_CODEX_PROXY_REAL_CODEX: realCodex }, stdio: ['pipe', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, [binary, ...args], { env: { ...process.env, T3_AGENT_PROXY_FOLDERS: '/nonexistent/t3-agent-proxy/folders.json', T3_CODEX_PROXY_REAL_CODEX: realCodex }, stdio: ['pipe', 'pipe', 'pipe'] });
   const messages = [];
   const waiters = new Set();
   let raw = '', stderr = '', pending = '', closed = false;
@@ -157,7 +158,7 @@ async function launchIsolatedPublic(t, realCodex, args = ['app-server'], config 
   await chmod(path.join(root, 'bin/t3-codex-proxy.mjs'), 0o755);
   await writeFile(path.join(root, 'config.local.json'), JSON.stringify(config));
   const child = spawn(process.execPath, [path.join(root, 'bin/t3-codex-proxy.mjs'), ...args], {
-    cwd: root, env: { ...process.env, T3_CODEX_PROXY_REAL_CODEX: '' }, stdio: ['pipe', 'pipe', 'pipe'],
+    cwd: root, env: { ...process.env, T3_AGENT_PROXY_FOLDERS: '/nonexistent/t3-agent-proxy/folders.json', T3_CODEX_PROXY_REAL_CODEX: '' }, stdio: ['pipe', 'pipe', 'pipe'],
   });
   let stdout = '', stderr = '', closed = false;
   child.stdout.on('data', chunk => { stdout += chunk; });
@@ -498,4 +499,39 @@ test('a rejected resume returns individual turn errors and keeps the app-server 
   peer.child.stdin.end();
   assert.equal((await peer.exit).code, 0);
   assert.doesNotMatch(peer.stderr(), /stdio_forward_failed|codex_sender_notice_unresolved/);
+});
+
+test('public binary reads the shared folder list for each workspace-write turn', { timeout: 10000 }, async t => {
+  const root = await mkdtemp(path.join(tmpdir(), 't3-proxy-shared-')); t.after(() => rm(root, { recursive: true, force: true }));
+  const fake = path.join(root, 'codex.mjs'), folders = path.join(root, 'later', 'folders.json'), config = path.join(root, 'config.json');
+  await writeFile(fake, '#!/usr/bin/env node\nprocess.stdin.pipe(process.stdout);\n', { mode: 0o755 });
+  await writeFile(config, JSON.stringify({ realCodex: fake, additionalWritableRoots: ['/earlier'] }));
+  const child = spawn(process.execPath, [binary, 'app-server'], { stdio: ['pipe', 'pipe', 'ignore'],
+    env: { ...process.env, T3_CODEX_PROXY_CONFIG: config, T3_AGENT_PROXY_FOLDERS: folders } });
+  t.after(() => child.kill('SIGKILL'));
+  const replies = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
+  let id = 0;
+  const roots = async () => {
+    child.stdin.write(JSON.stringify({ id: ++id, method: 'turn/start', params: { input: [], sandboxPolicy: { type: 'workspaceWrite' } } }) + '\n');
+    const reply = JSON.parse((await replies.next()).value);
+    assert.equal(reply.id, id);
+    return reply.params.sandboxPolicy.writableRoots;
+  };
+  assert.deepEqual(await roots(), ['/earlier']);
+  // The directory can appear while the app-server runs.
+  await mkdir(path.dirname(folders));
+  await writeFile(folders, '{"write":["/shared"],"read":["/readable"]}');
+  assert.deepEqual(await roots(), ['/shared']);
+  // The list can be a link to a file elsewhere, which is then replaced.
+  const target = path.join(root, 'dotfiles.json');
+  await writeFile(target, '{"write":["/linked"]}');
+  await rm(folders); await symlink(target, folders);
+  assert.deepEqual(await roots(), ['/linked']);
+  await writeFile(target, '{"write":["/linked","/more"]}');
+  assert.deepEqual(await roots(), ['/linked', '/more']);
+  // Access ends when a folder leaves the list or the list becomes invalid.
+  await writeFile(target, '{"write":["/more"]}');
+  assert.deepEqual(await roots(), ['/more']);
+  await writeFile(target, '{broken');
+  assert.equal(await roots(), undefined);
 });
