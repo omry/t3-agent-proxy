@@ -1,11 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { applyAntigravityFolders, applyClaudeFolders, loadFolders, normalizeFolders, resolveFoldersFile } from '../src/folders.mjs';
+import { applyAntigravityRules, applyClaudeFolders, loadFolders, normalizeFolders, resolveFoldersFile } from '../src/folders.mjs';
+import { createFolderTest } from '../src/folder-test.mjs';
 import { inspectFolders, loadConfig } from '../src/config.mjs';
 import { proxyCheckResult } from '../src/diagnostics.mjs';
 import { createPolicy } from '../src/policy.mjs';
@@ -107,16 +108,24 @@ test('Antigravity rules follow the list and leave the rules of the user alone', 
   const original = { plugins: { swarm: { enabled: true } }, userSettings: { theme: 'x', globalPermissionGrants: { allow: ['command(ls)', 'write_file(/mine)'], deny: ['read_file(/secret)'] } } };
   await writeFile(file, JSON.stringify(original));
   const allow = async () => (await json(file)).userSettings.globalPermissionGrants.allow;
+  const tools = ['mcp(t3-code/proxy-check)', 'mcp(t3-code/orchestrator_capabilities)'];
   const args = ['acp', '--gemini-dir', profile];
-  await applyAntigravityFolders(args, { write: ['/w', '/mine'], read: ['/r'] });
-  assert.deepEqual(await allow(), ['command(ls)', 'write_file(/mine)', 'write_file(/w)', 'read_file(/r)']);
+  await applyAntigravityRules(args, { write: ['/w', '/mine'], read: ['/r'] });
+  assert.deepEqual(await allow(), ['command(ls)', 'write_file(/mine)', ...tools, 'write_file(/w)', 'read_file(/r)']);
   const once = await readFile(file, 'utf8');
-  await applyAntigravityFolders(['acp', '--gemini-dir=' + profile], { write: ['/w', '/mine'], read: ['/r'] });
+  await applyAntigravityRules(['acp', '--gemini-dir=' + profile], { write: ['/w', '/mine'], read: ['/r'] });
   assert.equal(await readFile(file, 'utf8'), once);
-  await applyAntigravityFolders(args, { write: ['/w2'], read: [] });
-  assert.deepEqual(await allow(), ['command(ls)', 'write_file(/mine)', 'write_file(/w2)']);
-  await applyAntigravityFolders(args, { write: [], read: [] });
+  await applyAntigravityRules(args, { write: ['/w2'], read: [] });
+  assert.deepEqual(await allow(), ['command(ls)', 'write_file(/mine)', ...tools, 'write_file(/w2)']);
+  // Without a list, only the two read-only tools of the proxy check stay allowed.
+  await applyAntigravityRules(args, { write: [], read: [] });
+  original.userSettings.globalPermissionGrants.allow.push(...tools);
   assert.deepEqual(await json(file), original);
+  const fresh = path.join(profile, 'new'), events = [];
+  await applyAntigravityRules(['acp', '--gemini-dir', fresh], { write: [], read: [] });
+  assert.deepEqual(await json(path.join(fresh, 'config', 'config.json')), { userSettings: { globalPermissionGrants: { allow: tools } } });
+  await applyAntigravityRules(['acp'], { write: [], read: [] }, code => events.push(code));
+  assert.deepEqual(events, []);
 });
 
 test('Antigravity keeps a linked config file, and never edits a profile that it cannot identify', async t => {
@@ -124,15 +133,36 @@ test('Antigravity keeps a linked config file, and never edits a profile that it 
   await mkdir(path.join(root, 'profile', 'config'), { recursive: true });
   const target = path.join(root, 'target.json'), link = path.join(root, 'profile', 'config', 'config.json');
   await writeFile(target, '{}'); await symlink(target, link);
-  await applyAntigravityFolders(['acp', '--gemini-dir', path.join(root, 'profile')], { write: ['/w'], read: [] });
+  await applyAntigravityRules(['acp', '--gemini-dir', path.join(root, 'profile')], { write: ['/w'], read: [] });
   assert.ok((await lstat(link)).isSymbolicLink());
-  assert.deepEqual((await json(target)).userSettings.globalPermissionGrants.allow, ['write_file(/w)']);
+  assert.deepEqual((await json(target)).userSettings.globalPermissionGrants.allow, ['mcp(t3-code/proxy-check)', 'mcp(t3-code/orchestrator_capabilities)', 'write_file(/w)']);
   const events = [];
-  await applyAntigravityFolders(['acp'], { write: ['/w'], read: [] }, code => events.push(code));
+  await applyAntigravityRules(['acp'], { write: ['/w'], read: [] }, code => events.push(code));
   await writeFile(target, 'broken');
-  await applyAntigravityFolders(['acp', '--gemini-dir', path.join(root, 'profile')], { write: ['/other'], read: [] }, code => events.push(code));
+  await applyAntigravityRules(['acp', '--gemini-dir', path.join(root, 'profile')], { write: ['/other'], read: [] }, code => events.push(code));
   assert.deepEqual(events, ['antigravity_folders_not_applied', 'antigravity_folders_not_applied']);
   assert.equal(await readFile(target, 'utf8'), 'broken');
+});
+
+test('Antigravity tests the folders with file tools, and the proxy removes the files', async t => {
+  const root = await temporary(t), write = path.join(root, 'w'), read = path.join(root, 'r'), empty = path.join(root, 'e');
+  for (const folder of [write, path.join(read, 'sub'), empty]) await mkdir(folder, { recursive: true });
+  await writeFile(path.join(read, 'sub', 'a.txt'), 'private text');
+  const folderTest = createFolderTest({ lifetime: 50 });
+  const check = () => {
+    const writableRoots = folderTest.prepare(inspectFolders({ additionalWritableRoots: [write], additionalReadableRoots: [read, empty] }));
+    return [writableRoots.entries[0].marker, proxyCheckResult({ ...createPolicy('0.1.3').diagnostics(), provider: 'antigravity', writableRoots }).content[0].text];
+  };
+  const [marker, text] = check();
+  assert.equal(path.dirname(marker), write); assert.ok(text.includes(`- create ${marker} with the text ok`));
+  assert.ok(text.includes(`read ${path.join(read, 'sub', 'a.txt')}`)); assert.ok(text.includes(`- ${empty}: it has no file to read`));
+  assert.doesNotMatch(text, /mktemp|ls -A|private text/);
+  await writeFile(marker, 'ok'); await writeFile(path.join(write, 'mine'), 'keep');
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.deepEqual(await readdir(write), ['mine']);
+  const [second] = check(); assert.notEqual(second, marker);
+  // The first file comes back after its timer, as with a slow agent.
+  await writeFile(marker, 'late'); await writeFile(second, 'ok'); folderTest.close(); assert.deepEqual(await readdir(write), ['mine']);
 });
 
 test('proxy-check asks every provider to test the shared folders', async t => {
@@ -164,6 +194,7 @@ for (const provider of ['claude', 'antigravity']) test(`the ${provider} binary a
     const received = JSON.parse(output.trim()).args;
     assert.deepEqual(JSON.parse(received[received.indexOf('--settings') + 1]).permissions, { additionalDirectories: ['/w'], allow: ['Read(//r/**)'] });
   } else {
-    assert.deepEqual((await json(path.join(profile, 'config', 'config.json'))).userSettings.globalPermissionGrants.allow, ['write_file(/w)', 'read_file(/r)']);
+    assert.deepEqual((await json(path.join(profile, 'config', 'config.json'))).userSettings.globalPermissionGrants.allow,
+      ['mcp(t3-code/proxy-check)', 'mcp(t3-code/orchestrator_capabilities)', 'write_file(/w)', 'read_file(/r)']);
   }
 });

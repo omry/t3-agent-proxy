@@ -424,7 +424,8 @@ directory. When roots are configured, the checklist gives the agent a
 create/verify/delete marker test to run in the current turn. Each row has one
 status symbol: `✅` only when both the proxy process and agent turn pass; `❌`
 when either check fails; or `❓` when the turn check is unavailable. The text
-after the symbol names the failed or missing check. The proxy-side status alone
+after the symbol names the failed or missing check. Antigravity runs this test
+with its file tools instead of a shell, because it asks before each command. The proxy-side status alone
 does not prove access from the agent's sandbox and does not create marker
 files. Each row renders the full absolute directory path as a Markdown link.
 Both `t3-code` and `t3-code-direct` use the same proxy policy. The wrapper keeps

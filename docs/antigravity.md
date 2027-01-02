@@ -141,6 +141,24 @@ normalization as direct calls. The diagnostic makes an authenticated
 metadata. Normal tool exposure stays deferred. This does not change which
 tools the caller may execute or grant permissions.
 
+## Approval of the proxy check
+
+Antigravity asks for approval before each T3 tool call in every mode except full
+access. An unattended `proxy-check` would wait for that approval. At launch the
+wrapper therefore adds two allow rules to `config/config.json` in T3's
+Antigravity profile:
+
+- `mcp(t3-code/proxy-check)`
+- `mcp(t3-code/orchestrator_capabilities)`
+
+Both tools only read. All other tools, commands and file changes keep their
+approval rules. The wrapper does not change the rules that you added yourself.
+
+Shell commands still need an approval. The check therefore tests
+[shared folders](usage.md#extra-folders) with Antigravity's file tools: the agent writes one
+named file to each write folder and reads one existing file in each read folder.
+The proxy removes the written files after five minutes or when the session ends.
+
 ## Verification
 
 Automated coverage checks captured default and plan/device envelopes, user
