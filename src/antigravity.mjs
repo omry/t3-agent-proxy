@@ -7,7 +7,8 @@ import { SseRewrite } from './framing.mjs';
 import { readBounded, startMcpProxy } from './mcp-proxy.mjs';
 import { runProcess } from './process.mjs';
 import { inspectFolders } from './config.mjs';
-import { applyAntigravityFolders } from './folders.mjs';
+import { applyAntigravityRules } from './folders.mjs';
+import { createFolderTest } from './folder-test.mjs';
 
 const WRAPPER_PATHS = ['t3-codex-proxy.mjs', 't3-claude-proxy.mjs', 'agy'].map(name =>
   fileURLToPath(new URL(`../bin/${name}`, import.meta.url)));
@@ -209,21 +210,22 @@ export function runAntigravityWrapper({ realAntigravity, args, input, output, st
   return runProcess({ executable: realAntigravity, args, input, output, stderr, report, wrapperPaths: WRAPPER_PATHS,
     prepare: !isAntigravityAcpInvocation(args) ? undefined : async () => {
       let rewriter;
+      const folderTest = createFolderTest();
       const proxy = await startMcpProxy({ report, deferredTools: true,
         diagnostics: () => ({ ...rewriter.diagnostics(),
-          writableRoots: inspectFolders({ additionalWritableRoots, additionalReadableRoots, foldersInvalid }) }),
+          writableRoots: folderTest.prepare(inspectFolders({ additionalWritableRoots, additionalReadableRoots, foldersInvalid })) }),
         rewriteToolsList: message => rewriter.rewriteToolsList(message),
         shouldRewriteToolResult: name => rewriter.shouldRewriteToolResult(name),
         rewriteToolResult: (message, name) => rewriter.rewriteToolResult(message, name) });
       try {
-        await applyAntigravityFolders(args, { write: additionalWritableRoots, read: additionalReadableRoots }, report);
+        await applyAntigravityRules(args, { write: additionalWritableRoots, read: additionalReadableRoots }, report);
         // T3's terminal fallback must use the same route as native MCP tools.
         const env = { ...process.env };
         if (env.T3_ACP_MCP_ENDPOINT) env.T3_ACP_MCP_ENDPOINT = proxy.register(env.T3_ACP_MCP_ENDPOINT);
         const { T3_ACP_MCP_ENDPOINT: endpoint, T3_ACP_MCP_AUTHORIZATION: authorization, T3CODE_THREAD_ID: threadId } = env;
         const modeSource = endpoint && authorization && threadId ? { endpoint, authorization, threadId } : undefined;
         rewriter = createAntigravityRewriter({ proxy, overrides, requireCharts, requireIssueLinking, modeSource, report });
-        return { ...rewriter, env, close: () => proxy.close() };
+        return { ...rewriter, env, close: () => { folderTest.close(); return proxy.close(); } };
       } catch (error) { await proxy.close(); throw error; }
     } });
 }

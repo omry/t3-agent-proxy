@@ -106,16 +106,21 @@ export async function applyClaudeFolders(args, { write, read }) {
   return updated;
 }
 
+// The two read-only tools that a proxy check calls. Antigravity otherwise asks for
+// approval in every mode except full access, so an unattended check waits forever.
+const CHECK_TOOLS = ['mcp(t3-code/proxy-check)', 'mcp(t3-code/orchestrator_capabilities)'];
+
 // T3 rewrites settings.json in its Antigravity profile at each launch. It only
 // reads config/config.json, so the permission rules go there. A record of the
 // rules added here lets a later launch remove those that left the list.
-export async function applyAntigravityFolders(args, { write, read }, report = () => {}) {
+export async function applyAntigravityRules(args, { write, read }, report = () => {}) {
   const names = ['--gemini-dir', '--gemini_dir'];
   const index = args.findIndex(arg => names.includes(arg) || names.some(name => arg.startsWith(name + '=')));
   const profile = index < 0 ? undefined : names.includes(args[index]) ? args[index + 1] : args[index].slice(args[index].indexOf('=') + 1);
-  const rules = [...write.map(entry => `write_file(${entry})`), ...read.map(entry => `read_file(${entry})`)];
+  const folders = [...write.map(entry => `write_file(${entry})`), ...read.map(entry => `read_file(${entry})`)];
+  const rules = [...CHECK_TOOLS, ...folders];
   if (!profile || !path.isAbsolute(profile)) {
-    if (rules.length) report('antigravity_folders_not_applied');
+    if (folders.length) report('antigravity_folders_not_applied');
     return;
   }
   const file = path.join(profile, 'config', 'config.json');
@@ -127,7 +132,6 @@ export async function applyAntigravityFolders(args, { write, read }, report = ()
   };
   try {
     const managed = list(await readJson(record));
-    if (!rules.length && !managed.length) return;
     const config = await readJson(file) ?? {};
     if (!object(config)) throw new Error('invalid_antigravity_config');
     const user = object(config.userSettings) ? config.userSettings : {};

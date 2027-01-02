@@ -1,5 +1,16 @@
 # Verification
 
+## Proxy 0.1.20 and unattended Antigravity checks
+
+Live checks on January 2, 2027 used T3 nightly 7032 and Antigravity 1.6.7 with an
+API key, in `auto-accept-edits` mode. That connection has no Auto mode.
+
+Before the change, `proxy-check` waited for an approval. With the two allow rules,
+`proxy-check` and `orchestrator_capabilities` ran without a question. The shell
+test of the shared folders still waited, so Antigravity now uses its file tools.
+A complete check then passed all ten instruction checks and all four shared
+folders in 39 seconds, with no approval. The proxy removed both written files.
+
 ## Proxy 0.1.19 and the shared folder list
 
 Isolated checks ran the native Antigravity 1.5.24 and 1.6.7 executables through
